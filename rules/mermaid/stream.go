@@ -78,10 +78,13 @@ func (st *mermaidState) feed(ctx context.Context, line string, out *strings.Buil
 		return
 	}
 	st.InFence = false
-	if art := renderMermaid(ctx, st.Body, cfg); art != "" {
+	if art, skip := renderMermaid(ctx, st.Body, cfg); art != "" {
 		out.WriteString(mermaidFenceClose + "\n" + art + "\n" + mermaidFenceClose + "\n")
 	} else {
 		out.WriteString(strings.Join(st.Raw, "")) // unsupported or too wide
+		if note := skipNote(skip, cfg); note != "" {
+			out.WriteString(note + "\n")
+		}
 	}
 	st.Body, st.Raw = nil, nil
 }

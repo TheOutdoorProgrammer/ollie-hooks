@@ -20,9 +20,12 @@ func requireMermaidASCII(t *testing.T) {
 
 func TestRenderMermaidProducesASCII(t *testing.T) {
 	requireMermaidASCII(t)
-	art := renderMermaid(context.Background(), []string{"graph LR", "  A[start] --> B[end]"}, defaultConfig())
+	art, skip := renderMermaid(context.Background(), []string{"graph LR", "  A[start] --> B[end]"}, defaultConfig())
 	if art == "" {
 		t.Fatal("want a render, got empty")
+	}
+	if skip != (renderSkip{}) {
+		t.Errorf("a good render must report no skip, got %+v", skip)
 	}
 	for _, want := range []string{"start", "end", "┌"} {
 		if !strings.Contains(art, want) {
@@ -33,8 +36,12 @@ func TestRenderMermaidProducesASCII(t *testing.T) {
 
 func TestRenderMermaidSkipsUnsupportedDiagram(t *testing.T) {
 	requireMermaidASCII(t)
-	if art := renderMermaid(context.Background(), []string{"stateDiagram-v2", "  [*] --> Idle"}, defaultConfig()); art != "" {
+	art, skip := renderMermaid(context.Background(), []string{"stateDiagram-v2", "  [*] --> Idle"}, defaultConfig())
+	if art != "" {
 		t.Errorf("unsupported diagram should yield nothing, got:\n%s", art)
+	}
+	if !skip.failed {
+		t.Errorf("unsupported diagram must report failed, got %+v", skip)
 	}
 }
 
@@ -42,22 +49,53 @@ func TestRenderMermaidSkipsOverWideDiagram(t *testing.T) {
 	requireMermaidASCII(t)
 	cfg := defaultConfig()
 	cfg.WidthCap = 5
-	if art := renderMermaid(context.Background(), []string{"graph LR", "  A[wide] --> B[wider]"}, cfg); art != "" {
+	art, skip := renderMermaid(context.Background(), []string{"graph LR", "  A[wide] --> B[wider]"}, cfg)
+	if art != "" {
 		t.Errorf("over-cap render should be dropped, got:\n%s", art)
+	}
+	if skip.width <= cfg.WidthCap {
+		t.Errorf("skip must carry the measured width past the cap, got %+v", skip)
 	}
 }
 
 func TestRenderMermaidIgnoresEmptyBody(t *testing.T) {
-	if art := renderMermaid(context.Background(), []string{"", "   "}, defaultConfig()); art != "" {
+	art, skip := renderMermaid(context.Background(), []string{"", "   "}, defaultConfig())
+	if art != "" {
 		t.Errorf("empty body should yield nothing, got %q", art)
+	}
+	if !skip.empty {
+		t.Errorf("empty body must report empty, got %+v", skip)
 	}
 }
 
 func TestRenderMermaidSurvivesMissingBinary(t *testing.T) {
 	cfg := defaultConfig()
 	cfg.Binary = "definitely-not-a-real-binary-xyzzy"
-	if art := renderMermaid(context.Background(), []string{"graph LR", "  A-->B"}, cfg); art != "" {
+	art, skip := renderMermaid(context.Background(), []string{"graph LR", "  A-->B"}, cfg)
+	if art != "" {
 		t.Errorf("a missing binary must degrade to empty, got %q", art)
+	}
+	if !skip.failed {
+		t.Errorf("a missing binary must report failed, got %+v", skip)
+	}
+}
+
+func TestSkipNoteExplainsTheReason(t *testing.T) {
+	cfg := defaultConfig()
+	wide := skipNote(renderSkip{width: 175}, cfg)
+	for _, want := range []string{"175 columns", "width_cap is 120"} {
+		if !strings.Contains(wide, want) {
+			t.Errorf("width note missing %q: %q", want, wide)
+		}
+	}
+	if failed := skipNote(renderSkip{failed: true}, cfg); !strings.Contains(failed, "could not render") {
+		t.Errorf("failure note should say the renderer gave up, got %q", failed)
+	}
+	if got := skipNote(renderSkip{empty: true}, cfg); got != "" {
+		t.Errorf("an empty fence earns no note, got %q", got)
+	}
+	if got := skipNote(renderSkip{}, cfg); got != "" {
+		t.Errorf("no skip means no note, got %q", got)
 	}
 }
 

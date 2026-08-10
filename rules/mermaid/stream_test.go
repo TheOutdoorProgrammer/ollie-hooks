@@ -141,12 +141,41 @@ func TestRenderedFenceReplacesTheSource(t *testing.T) {
 }
 
 // An unsupported diagram type cannot render, so the original must come back
-// rather than the fence disappearing.
+// rather than the fence disappearing — plus a note saying why, or a skipped
+// render is indistinguishable from the hook not running.
 func TestUnrenderableFenceKeepsItsSource(t *testing.T) {
 	requireMermaidASCII(t)
 	hooktest.Config(t, RuleID, "enabled = true")
 	got := feed(t, "s", "unsupported", "```mermaid\nstateDiagram-v2\n  [*] --> Idle\n```\n", 5)
 	if !strings.Contains(got, "stateDiagram-v2") {
 		t.Errorf("an unrenderable fence must keep its source, got %q", got)
+	}
+	if !strings.Contains(got, "could not render") {
+		t.Errorf("a kept fence must carry its note, got %q", got)
+	}
+}
+
+// A render past the cap keeps the fence and says how wide it came out, so the
+// author knows the diagram (not the hook) is what needs fixing.
+func TestOverWideFenceExplainsItself(t *testing.T) {
+	requireMermaidASCII(t)
+	hooktest.Config(t, RuleID, "enabled = true\nwidth_cap = 5")
+	got := feed(t, "s", "wide", "```mermaid\ngraph LR\n  A[wide] --> B[wider]\n```\n", 5)
+	if !strings.Contains(got, "graph LR") {
+		t.Errorf("an over-wide fence must keep its source, got %q", got)
+	}
+	if !strings.Contains(got, "width_cap is 5") || !strings.Contains(got, "columns") {
+		t.Errorf("the note must quote the measured width and the cap, got %q", got)
+	}
+}
+
+// A fence that renders needs no note; one under a good render would read as an
+// error where none happened.
+func TestRenderedFenceGetsNoNote(t *testing.T) {
+	requireMermaidASCII(t)
+	hooktest.Config(t, RuleID, "enabled = true")
+	got := feed(t, "s", "noteless", "```mermaid\ngraph LR\n  A[start] --> B[end]\n```\n", 6)
+	if strings.Contains(got, "mermaid-stream:") {
+		t.Errorf("a rendered fence must not carry a note, got %q", got)
 	}
 }
