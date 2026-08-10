@@ -65,6 +65,14 @@ func (r Rule) UniversalKeys() []KeyDoc {
 			Default: string(sev),
 		})
 	}
+	// Only verbs that act leave a screen note, so only they get the key.
+	if r.Check != nil || r.Gate != nil || r.Rewrite != nil {
+		keys = append(keys, KeyDoc{
+			Key:     "announce",
+			Doc:     "print a one-line screen note when this rule acts",
+			Default: true,
+		})
+	}
 	timeout := r.Timeout
 	if timeout <= 0 {
 		timeout = defaultRuleTimeout

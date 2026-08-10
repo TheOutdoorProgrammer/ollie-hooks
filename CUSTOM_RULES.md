@@ -54,6 +54,9 @@ Only the field matching each rule's declared `verb` is read:
 
 A `Rewrite`'s `updatedInput` (and a `Gate`'s) replaces the **whole** tool input, so start from the decoded input and hand back every field you did not change, or the ones you omit are dropped.
 
+When your rule acts (a finding, a deny, a rewrite), the user sees one synthesized `[ollie-hooks] <rule>: ...` line on screen.
+Add `"userNote": "..."` to a finding, decision or mutation to replace that line with your own wording; `announce = false` under `[rules.<id>]` silences it.
+
 A single-rule endpoint can answer with the bare response.
 One serving several rules keys them by id:
 

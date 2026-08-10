@@ -131,7 +131,8 @@ What each rule looks like when it fires.
 
 ![bash-output reprinting a full command result](docs/img/bash-output.png)
 
-**`mermaid-stream` renders a mermaid fence as terminal ASCII**, inline while the text streams:
+**`mermaid-stream` renders a mermaid fence as terminal ASCII**, inline while the text streams.
+A fence it cannot render keeps its source plus a one-line note naming the reason, and at session start the rule teaches the model its limits so diagrams arrive drawn to fit:
 
 ![mermaid-stream rendering a flowchart as ASCII](docs/img/mermaid-stream.png)
 
@@ -168,6 +169,16 @@ hook.Register(hook.Rule{
     },
 })
 ```
+
+Two optional extras ride alongside the verb, both run by the framework.
+
+**`Guidance`** is a `func() string` whose text reaches the model at `SessionStart`, for a rule whose limits are cheaper taught than discovered (`mermaid-stream` quotes its width cap).
+Enabled rules only, and it needs no extra registration.
+
+**Screen notes** appear when a rule acts: findings sent, a gate deny, a rewrite.
+The user sees one `[ollie-hooks] <rule>: ...` line via `systemMessage`, which `verbose` never gates.
+The framework synthesizes the line, so every rule gets it for free.
+Set `UserNote` on a `Finding`, `Decision` or `Mutation` to say it better, or `announce = false` under `[rules.<id>]` to silence one rule.
 
 `hook/` carries what a rule needs and rules should not re-solve: config loading, per-rule JSON state, guarded subprocess execution, ANSI colour, finding layout and wrapping, and `EditedFile()` for scoping a check to what a change actually introduced. `hook/hooktest` has event fixtures so a rule can be tested without a running Claude Code.
 

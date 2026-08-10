@@ -33,6 +33,7 @@ Write a real `reason`. It is what Claude gets told, and "you may not edit this" 
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
 | `severity` | `"block"` | what findings do: "block" the call, arrive as "advisory" context, or "off" |
+| `announce` | `true` | print a one-line screen note when this rule acts |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `paths` | table | one table per protected tree |
 | `paths.match` | `""` | substring to look for in the full path |
@@ -57,6 +58,7 @@ This one fails closed. If the scan times out you get told, because a prompt nobo
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
 | `severity` | `"block"` | what findings do: "block" the call, arrive as "advisory" context, or "off" |
+| `announce` | `true` | print a one-line screen note when this rule acts |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `binary` | `"betterleaks"` | which scanner to run |
 | `redact` | `100` | how much of a matched secret to hide, as a percent |
@@ -79,6 +81,7 @@ It matches the literal value rather than the column offsets the scanner reports.
 | Key | Default | What it does |
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
+| `announce` | `true` | print a one-line screen note when this rule acts |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `binary` | `"betterleaks"` | which scanner to run |
 | `tools` | `["Bash"]` | tools whose output is scanned |
@@ -146,6 +149,7 @@ Advisory by default, because comment style is an opinion and blocking on an opin
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
 | `severity` | `"advisory"` | what findings do: "block" the call, arrive as "advisory" context, or "off" |
+| `announce` | `true` | print a one-line screen note when this rule acts |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `max_comment_lines` | `3` | flag comment blocks taller than this |
 | `max_line_length` | `80` | flag comment lines longer than this (runes, not bytes) |
@@ -181,7 +185,8 @@ Render mermaid fences as terminal ASCII, inline while text streams.
 
 It renders while the message is still streaming, so the diagram shows up in place rather than arriving after the text it belongs to.
 Claude Code's `verbose` setting has to be off. Verbose prints the original text, which makes this look like it is doing nothing. That trips people up more than anything else here.
-Only `graph` and `flowchart`, `sequenceDiagram` and `erDiagram` parse at all. Anything else, or anything wider than `width_cap`, keeps its fence and is left alone.
+Only `graph` and `flowchart`, `sequenceDiagram` and `erDiagram` parse at all. Anything else, or anything wider than `width_cap`, keeps its fence plus a one-line note naming the reason, so a skipped render never looks like a dead hook.
+At session start the rule also tells the model these limits (`session_guidance`), so diagrams arrive drawn to fit.
 
 | | |
 | --- | --- |
@@ -196,6 +201,7 @@ Only `graph` and `flowchart`, `sequenceDiagram` and `erDiagram` parse at all. An
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `width_cap` | `120` | give up and keep the fence past this many columns |
 | `binary` | `"mermaid-ascii"` | which renderer to run |
+| `session_guidance` | `true` | tell the model at session start how to draw diagrams that render |
 
 ## prose-wrap
 
@@ -216,6 +222,7 @@ Advisory by default. Plenty of people hard-wrap at 80 and are perfectly happy, s
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
 | `severity` | `"advisory"` | what findings do: "block" the call, arrive as "advisory" context, or "off" |
+| `announce` | `true` | print a one-line screen note when this rule acts |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `ignore_paths` | `[]` | skip any path containing one of these |
 | `extensions` | `[".md", ".markdown"]` | file extensions this applies to |

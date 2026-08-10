@@ -21,8 +21,11 @@ func Register() {
 			"text, which makes this look like it is doing nothing. That trips people up " +
 			"more than anything else here.\n" +
 			"Only `graph` and `flowchart`, `sequenceDiagram` and `erDiagram` parse at " +
-			"all. Anything else, or anything wider than `width_cap`, keeps its fence and " +
-			"is left alone.",
+			"all. Anything else, or anything wider than `width_cap`, keeps its fence " +
+			"plus a one-line note naming the reason, so a skipped render never looks " +
+			"like a dead hook.\n" +
+			"At session start the rule also tells the model these limits " +
+			"(`session_guidance`), so diagrams arrive drawn to fit.",
 		Events: []hook.EventName{hook.MessageDisplay},
 		Config: defaultConfig(),
 		// Declare the renderer, so a missing mermaid-ascii is reported by doctor

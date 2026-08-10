@@ -20,6 +20,7 @@
 # [rules.no-codegen]
 # enabled            = false                # turn the rule on
 # severity           = "block"              # what findings do: "block" the call, arrive as "advisory" context, or "off"
+# announce           = true                 # print a one-line screen note when this rule acts
 # timeout            = 15                   # how many seconds it gets before we give up on it
 #
 # [[rules.no-codegen.paths]]   # one table per protected tree
@@ -41,6 +42,7 @@
 # [rules.secret-scan]
 # enabled            = false                # turn the rule on
 # severity           = "block"              # what findings do: "block" the call, arrive as "advisory" context, or "off"
+# announce           = true                 # print a one-line screen note when this rule acts
 # timeout            = 15                   # how many seconds it gets before we give up on it
 # binary             = "betterleaks"        # which scanner to run
 # redact             = 100                  # how much of a matched secret to hide, as a percent
@@ -59,6 +61,7 @@
 #
 # [rules.secret-redact]
 # enabled            = false                # turn the rule on
+# announce           = true                 # print a one-line screen note when this rule acts
 # timeout            = 15                   # how many seconds it gets before we give up on it
 # binary             = "betterleaks"        # which scanner to run
 # tools              = ["Bash"]             # tools whose output is scanned
@@ -98,6 +101,7 @@
 # [rules.comments]
 # enabled            = false                # turn the rule on
 # severity           = "advisory"           # what findings do: "block" the call, arrive as "advisory" context, or "off"
+# announce           = true                 # print a one-line screen note when this rule acts
 # timeout            = 15                   # how many seconds it gets before we give up on it
 # max_comment_lines  = 3                    # flag comment blocks taller than this
 # max_line_length    = 80                   # flag comment lines longer than this (runes, not bytes)
@@ -128,14 +132,18 @@
 # text, which makes this look like it is doing nothing. That trips people up
 # more than anything else here.
 # Only `graph` and `flowchart`, `sequenceDiagram` and `erDiagram` parse at
-# all. Anything else, or anything wider than `width_cap`, keeps its fence and
-# is left alone.
+# all. Anything else, or anything wider than `width_cap`, keeps its fence plus
+# a one-line note naming the reason, so a skipped render never looks like a
+# dead hook.
+# At session start the rule also tells the model these limits
+# (`session_guidance`), so diagrams arrive drawn to fit.
 #
 # [rules.mermaid-stream]
 # enabled            = false                # turn the rule on
 # timeout            = 15                   # how many seconds it gets before we give up on it
 # width_cap          = 120                  # give up and keep the fence past this many columns
 # binary             = "mermaid-ascii"      # which renderer to run
+# session_guidance   = true                 # tell the model at session start how to draw diagrams that render
 
 # ────────────────────────────────────────────────────────────────────────
 # prose-wrap — Flag markdown your change hard-wrapped mid-sentence
@@ -150,6 +158,7 @@
 # [rules.prose-wrap]
 # enabled            = false                # turn the rule on
 # severity           = "advisory"           # what findings do: "block" the call, arrive as "advisory" context, or "off"
+# announce           = true                 # print a one-line screen note when this rule acts
 # timeout            = 15                   # how many seconds it gets before we give up on it
 # ignore_paths       = []                   # skip any path containing one of these
 # extensions         = [".md", ".markdown"] # file extensions this applies to
