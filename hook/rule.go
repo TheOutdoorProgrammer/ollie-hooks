@@ -52,6 +52,10 @@ type Rule struct {
 	// Unlike Check it is not a violation, so it renders as context rather than
 	// a hook error; unlike Display it reaches Claude rather than the user.
 	Advise func(ctx context.Context, ev *Event) *Advice
+	// Guidance, if set, reaches the model once at SessionStart, regardless of
+	// Events. It is not a verb: it describes how this rule behaves for the
+	// whole session. Statements of fact, same phrasing rule as Advice.
+	Guidance func() string
 	// RequiresBinaries are external programs the rule cannot work without. These
 	// are executables on PATH, not Claude Code tools — an enabled rule missing one
 	// reports that instead of running, rather than passing silently.
@@ -293,6 +297,31 @@ func RunAdvice(ev *Event) []Advice {
 		if done && a != nil && strings.TrimSpace(a.Text) != "" {
 			a.Rule = r.ID
 			out = append(out, *a)
+		}
+	}
+	return out
+}
+
+// RunGuidance gathers session-start guidance from every enabled rule that
+// declares it. Guidance ignores Events on purpose: it describes the whole
+// session, so declaring it costs the rule author no registration.
+func RunGuidance() []Advice {
+	var out []Advice
+	for _, r := range registry {
+		if r.Guidance == nil || !RuleEnabled(r.ID, r.EnabledByDefault) {
+			continue
+		}
+		// A rule whose tool is missing does nothing all session, and guidance
+		// describing behaviour the session does not have would mislead.
+		if len(MissingBinaries(r.needs())) > 0 {
+			continue
+		}
+		var text string
+		done := runWithTimeout(RuleTimeout(r.ID, r.Timeout), func(context.Context) {
+			text = r.Guidance()
+		})
+		if done && strings.TrimSpace(text) != "" {
+			out = append(out, Advice{Rule: r.ID, Text: text})
 		}
 	}
 	return out

@@ -113,6 +113,33 @@ func TestJoinAdviceKeepsEveryRule(t *testing.T) {
 	}
 }
 
+// Guidance reaches the model exactly once, as SessionStart additionalContext;
+// the rule's own events must not repeat it.
+func TestGuidanceArrivesAtSessionStart(t *testing.T) {
+	writeUserConfig(t, "")
+	withOnlyRule(t, Rule{
+		ID: "guide", Events: []EventName{MessageDisplay}, EnabledByDefault: true,
+		Display:  func(context.Context, *Event) *DisplayContent { return nil },
+		Guidance: func() string { return "fences render as ASCII" },
+	})
+	out, err := Decide(&Event{HookEventName: SessionStart})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"additionalContext"`, "[guide]", "fences render as ASCII"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("SessionStart envelope missing %q: %s", want, out)
+		}
+	}
+	out, err = Decide(&Event{HookEventName: PreToolUse, ToolName: "Bash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "fences render as ASCII") {
+		t.Errorf("guidance must not repeat outside SessionStart: %s", out)
+	}
+}
+
 // Stop used to short-circuit into the display path, so a Check rule registered
 // on it ran never — silently, forever.
 func TestStopChecksActuallyRun(t *testing.T) {

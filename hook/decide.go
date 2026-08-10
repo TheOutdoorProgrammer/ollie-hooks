@@ -48,7 +48,11 @@ func Decide(ev *Event) (string, error) {
 	// Advice is not a violation, so it rides alongside a block rather than
 	// competing with it: the model reads both the reason and the context.
 	// Advisory-severity checks join it — same text, downgraded by the user.
-	advice := joinAdvice(append(checks.Advisories, RunAdvice(ev)...))
+	adv := append(checks.Advisories, RunAdvice(ev)...)
+	if ev.HookEventName == SessionStart {
+		adv = append(adv, RunGuidance()...)
+	}
+	advice := joinAdvice(adv)
 	if len(findings) > 0 {
 		return respond(ev.HookEventName, findings, echo, advice)
 	}

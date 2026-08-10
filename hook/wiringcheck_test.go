@@ -74,6 +74,25 @@ func TestWiringReportsUnwiredEvent(t *testing.T) {
 	}
 }
 
+// Guidance fires on SessionStart without an Events registration, so a rule
+// declaring it must still pull SessionStart into the wiring diff.
+func TestWiringIncludesSessionStartForGuidance(t *testing.T) {
+	guided := Rule{
+		ID: "guided", Events: []EventName{MessageDisplay},
+		Display:  func(context.Context, *Event) *DisplayContent { return nil },
+		Guidance: func() string { return "how I behave" },
+	}
+	withRules(t, guided)
+	writeSettings(t, `{"hooks":{
+		"MessageDisplay":[{"matcher":"","hooks":[{"type":"command","command":"/x/ollie-hooks"}]}]
+	}}`)
+
+	d := CheckWiring()
+	if !slices.Contains(d.Missing, SessionStart) {
+		t.Errorf("SessionStart should be missing for a Guidance rule, got %v", d.Missing)
+	}
+}
+
 // A hook that belongs to another tool does not count as wiring ours: the whole
 // point is to catch an event where ollie-hooks specifically never runs.
 func TestWiringForeignHookDoesNotCount(t *testing.T) {

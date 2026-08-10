@@ -270,6 +270,58 @@ func TestRunAdvice(t *testing.T) {
 	})
 }
 
+func TestRunGuidance(t *testing.T) {
+	display := func(context.Context, *Event) *DisplayContent { return nil }
+
+	t.Run("gathers enabled rules regardless of Events", func(t *testing.T) {
+		sandbox(t, []Rule{
+			{ID: "g-a", Events: []EventName{MessageDisplay}, EnabledByDefault: true,
+				Display: display, Guidance: func() string { return "first" }},
+			{ID: "g-none", Events: []EventName{PreToolUse}, EnabledByDefault: true,
+				Check: func(context.Context, *Event) []Finding { return nil }},
+			{ID: "g-b", Events: []EventName{PreToolUse}, EnabledByDefault: true,
+				Check:    func(context.Context, *Event) []Finding { return nil },
+				Guidance: func() string { return "second" }},
+		})
+		got := RunGuidance()
+		if len(got) != 2 || got[0].Rule != "g-a" || got[1].Rule != "g-b" {
+			t.Fatalf("guidance must gather every declaring rule in order, got %+v", got)
+		}
+	})
+
+	t.Run("a disabled rule stays silent", func(t *testing.T) {
+		sandbox(t, []Rule{
+			{ID: "g-off", Events: []EventName{MessageDisplay}, EnabledByDefault: false,
+				Display: display, Guidance: func() string { return "never" }},
+		})
+		if got := RunGuidance(); len(got) != 0 {
+			t.Fatalf("a disabled rule's guidance must not fire, got %+v", got)
+		}
+	})
+
+	t.Run("empty guidance is dropped", func(t *testing.T) {
+		sandbox(t, []Rule{
+			{ID: "g-empty", Events: []EventName{MessageDisplay}, EnabledByDefault: true,
+				Display: display, Guidance: func() string { return "  " }},
+		})
+		if got := RunGuidance(); len(got) != 0 {
+			t.Fatalf("blank guidance must be dropped, got %+v", got)
+		}
+	})
+
+	t.Run("a missing binary silences guidance", func(t *testing.T) {
+		sandbox(t, []Rule{
+			{ID: "g-nobin", Events: []EventName{MessageDisplay}, EnabledByDefault: true,
+				Display:          display,
+				Guidance:         func() string { return "renderer things" },
+				RequiresBinaries: []Binary{{Bin: "definitely-not-installed-anywhere"}}},
+		})
+		if got := RunGuidance(); len(got) != 0 {
+			t.Fatalf("guidance about a missing tool must not fire, got %+v", got)
+		}
+	})
+}
+
 func TestRunWithTimeout(t *testing.T) {
 	if done := runWithTimeout(1, func(context.Context) {}); !done {
 		t.Error("fast fn should finish within its window")

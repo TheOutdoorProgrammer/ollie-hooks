@@ -38,6 +38,11 @@ func registeredEvents() []EventName {
 				events = append(events, e)
 			}
 		}
+		// Guidance fires on SessionStart with no Events registration, so the
+		// wiring must still run us there or it stays dead.
+		if r.Guidance != nil && !slices.Contains(events, SessionStart) {
+			events = append(events, SessionStart)
+		}
 	}
 	return events
 }
