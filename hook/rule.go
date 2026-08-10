@@ -95,6 +95,9 @@ type Advice struct {
 	// you set here is overwritten.
 	Rule string
 	Text string
+	// UserNote is a one-line screen note shown when set. The user's channel;
+	// Text stays the model's.
+	UserNote string
 }
 
 // A rule sets EXACTLY ONE of Check, Rewrite, Gate, Display or Advise.

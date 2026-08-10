@@ -83,13 +83,14 @@ func TestRenderMermaidSurvivesMissingBinary(t *testing.T) {
 func TestSkipNoteExplainsTheReason(t *testing.T) {
 	cfg := defaultConfig()
 	wide := skipNote(renderSkip{width: 175}, cfg)
-	for _, want := range []string{"175 columns", "width_cap is 120"} {
+	for _, want := range []string{"[ollie-hooks] mermaid-stream:", "175 columns", "width_cap is 120"} {
 		if !strings.Contains(wide, want) {
 			t.Errorf("width note missing %q: %q", want, wide)
 		}
 	}
-	if failed := skipNote(renderSkip{failed: true}, cfg); !strings.Contains(failed, "could not render") {
-		t.Errorf("failure note should say the renderer gave up, got %q", failed)
+	failed := skipNote(renderSkip{failed: true}, cfg)
+	if !strings.Contains(failed, "could not render") || !strings.Contains(failed, "[ollie-hooks]") {
+		t.Errorf("failure note should carry the prefix and say the renderer gave up, got %q", failed)
 	}
 	if got := skipNote(renderSkip{empty: true}, cfg); got != "" {
 		t.Errorf("an empty fence earns no note, got %q", got)

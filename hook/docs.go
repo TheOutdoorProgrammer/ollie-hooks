@@ -65,11 +65,12 @@ func (r Rule) UniversalKeys() []KeyDoc {
 			Default: string(sev),
 		})
 	}
-	// Only verbs that act leave a screen note, so only they get the key.
-	if r.Check != nil || r.Gate != nil || r.Rewrite != nil {
+	// Display rules paint the screen already; every other verb can attach a
+	// UserNote, so every other verb gets the silencer.
+	if r.Display == nil {
 		keys = append(keys, KeyDoc{
 			Key:     "announce",
-			Doc:     "print a one-line screen note when this rule acts",
+			Doc:     "show the one-line screen notes this rule attaches to its results",
 			Default: true,
 		})
 	}

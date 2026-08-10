@@ -82,8 +82,10 @@ func (st *mermaidState) feed(ctx context.Context, line string, out *strings.Buil
 		out.WriteString(mermaidFenceClose + "\n" + art + "\n" + mermaidFenceClose + "\n")
 	} else {
 		out.WriteString(strings.Join(st.Raw, "")) // unsupported or too wide
+		// Blank line first, so the note reads as an injected aside rather
+		// than the tail of the fence.
 		if note := skipNote(skip, cfg); note != "" {
-			out.WriteString(note + "\n")
+			out.WriteString("\n" + note + "\n")
 		}
 	}
 	st.Body, st.Raw = nil, nil

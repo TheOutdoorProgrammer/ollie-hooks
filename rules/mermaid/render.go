@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/TheOutdoorProgrammer/ollie-hooks/hook"
 )
 
 const (
@@ -58,10 +60,10 @@ func renderMermaid(ctx context.Context, body []string, cfg config) (string, rend
 func skipNote(skip renderSkip, cfg config) string {
 	switch {
 	case skip.width > 0:
-		return fmt.Sprintf("(mermaid-stream: kept the fence, the render is %d columns and width_cap is %d)",
-			skip.width, cfg.WidthCap)
+		return hook.NoteLine(RuleID, fmt.Sprintf("kept the fence, the render is %d columns and width_cap is %d",
+			skip.width, cfg.WidthCap))
 	case skip.failed:
-		return fmt.Sprintf("(mermaid-stream: kept the fence, %s could not render this diagram)", cfg.Binary)
+		return hook.NoteLine(RuleID, cfg.Binary+" could not render this diagram, kept the fence")
 	default:
 		return ""
 	}

@@ -33,7 +33,7 @@ Write a real `reason`. It is what Claude gets told, and "you may not edit this" 
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
 | `severity` | `"block"` | what findings do: "block" the call, arrive as "advisory" context, or "off" |
-| `announce` | `true` | print a one-line screen note when this rule acts |
+| `announce` | `true` | show the one-line screen notes this rule attaches to its results |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `paths` | table | one table per protected tree |
 | `paths.match` | `""` | substring to look for in the full path |
@@ -58,7 +58,7 @@ This one fails closed. If the scan times out you get told, because a prompt nobo
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
 | `severity` | `"block"` | what findings do: "block" the call, arrive as "advisory" context, or "off" |
-| `announce` | `true` | print a one-line screen note when this rule acts |
+| `announce` | `true` | show the one-line screen notes this rule attaches to its results |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `binary` | `"betterleaks"` | which scanner to run |
 | `redact` | `100` | how much of a matched secret to hide, as a percent |
@@ -81,7 +81,7 @@ It matches the literal value rather than the column offsets the scanner reports.
 | Key | Default | What it does |
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
-| `announce` | `true` | print a one-line screen note when this rule acts |
+| `announce` | `true` | show the one-line screen notes this rule attaches to its results |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `binary` | `"betterleaks"` | which scanner to run |
 | `tools` | `["Bash"]` | tools whose output is scanned |
@@ -111,6 +111,7 @@ linters = ["shellcheck", "ruff", "golangci-lint"]
 | Key | Default | What it does |
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
+| `announce` | `true` | show the one-line screen notes this rule attaches to its results |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `linters` | `[]` | which linters to run, by command name; empty means every one you have installed |
 
@@ -149,7 +150,7 @@ Advisory by default, because comment style is an opinion and blocking on an opin
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
 | `severity` | `"advisory"` | what findings do: "block" the call, arrive as "advisory" context, or "off" |
-| `announce` | `true` | print a one-line screen note when this rule acts |
+| `announce` | `true` | show the one-line screen notes this rule attaches to its results |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `max_comment_lines` | `3` | flag comment blocks taller than this |
 | `max_line_length` | `80` | flag comment lines longer than this (runes, not bytes) |
@@ -222,7 +223,7 @@ Advisory by default. Plenty of people hard-wrap at 80 and are perfectly happy, s
 | --- | --- | --- |
 | `enabled` | `false` | turn the rule on |
 | `severity` | `"advisory"` | what findings do: "block" the call, arrive as "advisory" context, or "off" |
-| `announce` | `true` | print a one-line screen note when this rule acts |
+| `announce` | `true` | show the one-line screen notes this rule attaches to its results |
 | `timeout` | `15` | how many seconds it gets before we give up on it |
 | `ignore_paths` | `[]` | skip any path containing one of these |
 | `extensions` | `[".md", ".markdown"]` | file extensions this applies to |

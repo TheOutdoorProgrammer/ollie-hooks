@@ -18,23 +18,9 @@ func noteEvent() *Event {
 		ToolInput: []byte(`{"file_path":"/repo/cmd/main.go"}`)}
 }
 
-// The user's whole reason for notes: a block that was invisible now says who
-// fired, how much, and at what.
-func TestBlockingFindingsAnnounceOnScreen(t *testing.T) {
-	writeUserConfig(t, "")
-	withOnlyRule(t, blockingRule("lint", Finding{Message: "a"}, Finding{Message: "b"}))
-	out, err := Decide(noteEvent())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`"systemMessage"`, "[ollie-hooks] lint:", "2 findings", "(Edit main.go)"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("envelope missing %q: %s", want, out)
-		}
-	}
-}
-
-func TestUserNoteReplacesTheDefaultLine(t *testing.T) {
+// The author decides what shows: a finding with a UserNote paints the screen,
+// one without stays invisible to the user.
+func TestUserNotePaintsTheScreen(t *testing.T) {
 	writeUserConfig(t, "")
 	withOnlyRule(t, blockingRule("lint",
 		Finding{Message: "a", UserNote: "told the agent to fix 2 lint issues"}))
@@ -42,27 +28,60 @@ func TestUserNoteReplacesTheDefaultLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "[ollie-hooks] lint: told the agent to fix 2 lint issues") {
-		t.Errorf("UserNote should replace the default, got %s", out)
-	}
-	if strings.Contains(out, "finding") && strings.Contains(out, "sent the agent") {
-		t.Errorf("default line should not survive a UserNote: %s", out)
+	for _, want := range []string{`"systemMessage"`, "[ollie-hooks] lint: told the agent to fix 2 lint issues"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("envelope missing %q: %s", want, out)
+		}
 	}
 }
 
-// lint runs at advisory severity, and it is the whole poster child for notes:
-// downgrading how the model hears a rule must not hide it from the user.
-func TestAdvisoryFindingsStillAnnounce(t *testing.T) {
-	writeUserConfig(t, "[rules.lint]\nenabled = true\nseverity = \"advisory\"\n")
-	withOnlyRule(t, blockingRule("lint", Finding{Message: "unquoted variable"}))
+func TestNoUserNoteMeansNoScreenLine(t *testing.T) {
+	writeUserConfig(t, "")
+	withOnlyRule(t, blockingRule("lint", Finding{Message: "a"}, Finding{Message: "b"}))
 	out, err := Decide(noteEvent())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"[ollie-hooks] lint: sent the agent 1 finding (Edit main.go)", `"additionalContext"`} {
+	if strings.Contains(out, "systemMessage") {
+		t.Errorf("the framework must not synthesize a note the author never wrote: %s", out)
+	}
+	if !strings.Contains(out, `"permissionDecision":"deny"`) {
+		t.Errorf("the deny itself must survive: %s", out)
+	}
+}
+
+// lint advises rather than checks, and it is the poster child for notes: how
+// the model hears a rule must not decide whether the user sees it fire.
+func TestAdviceUserNoteAnnounces(t *testing.T) {
+	writeUserConfig(t, "")
+	withOnlyRule(t, Rule{
+		ID: "lint", Events: []EventName{PostToolUse}, EnabledByDefault: true,
+		Advise: func(context.Context, *Event) *Advice {
+			return &Advice{Text: "golangci-lint reported 3 issues", UserNote: "told the agent to fix 3 issues"}
+		},
+	})
+	out, err := Decide(&Event{HookEventName: PostToolUse, ToolName: "Edit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"[ollie-hooks] lint: told the agent to fix 3 issues", `"additionalContext"`} {
 		if !strings.Contains(out, want) {
-			t.Errorf("advisory envelope missing %q: %s", want, out)
+			t.Errorf("advice envelope missing %q: %s", want, out)
 		}
+	}
+}
+
+// A severity downgrade to advisory reroutes the model channel, not the user's.
+func TestAdvisoryFindingsKeepTheirNote(t *testing.T) {
+	writeUserConfig(t, "[rules.lint]\nenabled = true\nseverity = \"advisory\"\n")
+	withOnlyRule(t, blockingRule("lint",
+		Finding{Message: "unquoted variable", UserNote: "told the agent to fix 1 issue"}))
+	out, err := Decide(noteEvent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "[ollie-hooks] lint: told the agent to fix 1 issue") {
+		t.Errorf("advisory note lost: %s", out)
 	}
 	if strings.Contains(out, `"permissionDecision"`) {
 		t.Errorf("an advisory must not block: %s", out)
@@ -71,7 +90,7 @@ func TestAdvisoryFindingsStillAnnounce(t *testing.T) {
 
 func TestAnnounceOffSilencesARule(t *testing.T) {
 	writeUserConfig(t, "[rules.lint]\nenabled = true\nannounce = false\n")
-	withOnlyRule(t, blockingRule("lint", Finding{Message: "a"}))
+	withOnlyRule(t, blockingRule("lint", Finding{Message: "a", UserNote: "noisy"}))
 	out, err := Decide(noteEvent())
 	if err != nil {
 		t.Fatal(err)
@@ -86,42 +105,31 @@ func TestAnnounceOffSilencesARule(t *testing.T) {
 
 // Notes and a Display echo share systemMessage; the short notes lead.
 func TestNotesLeadTheDisplayEcho(t *testing.T) {
-	got := screenText([]string{noteLine("lint", "note one")}, "echoed bash output")
+	got := screenText([]string{NoteLine("lint", "note one")}, "echoed bash output")
 	if !strings.HasPrefix(got, "[ollie-hooks] lint: note one\n") ||
 		!strings.HasSuffix(got, "echoed bash output") {
 		t.Errorf("notes must lead the echo, got %q", got)
 	}
 }
 
-func TestGateDenyAnnounces(t *testing.T) {
+func TestGateNoteIsAuthorControlled(t *testing.T) {
 	writeUserConfig(t, "")
-	got := decisionNotes(&Decision{Rule: "gate", Permission: PermissionDeny}, noteEvent())
-	if len(got) != 1 || got[0] != "[ollie-hooks] gate: denied (Edit main.go)" {
-		t.Errorf("deny should synthesize a line, got %v", got)
+	got := decisionNotes(&Decision{Rule: "gate", Permission: PermissionDeny, UserNote: "denied the deploy"}, noteEvent())
+	if len(got) != 1 || got[0] != "[ollie-hooks] gate: denied the deploy" {
+		t.Errorf("a set UserNote should paint one line, got %v", got)
 	}
-	if notes := decisionNotes(&Decision{Rule: "gate", Permission: PermissionAllow}, noteEvent()); notes != nil {
-		t.Errorf("an allow is the normal flow and earns no note, got %v", notes)
+	if notes := decisionNotes(&Decision{Rule: "gate", Permission: PermissionDeny}, noteEvent()); notes != nil {
+		t.Errorf("no UserNote means no line, got %v", notes)
 	}
 }
 
-func TestRewriteAnnouncesWhatChanged(t *testing.T) {
+func TestMutationNoteIsAuthorControlled(t *testing.T) {
 	writeUserConfig(t, "")
-	in := mutationNotes(&Mutation{Rule: "env", UpdatedInput: map[string]any{}}, noteEvent())
-	if len(in) != 1 || !strings.Contains(in[0], "rewrote the input of (Edit main.go)") {
-		t.Errorf("input rewrite note wrong: %v", in)
+	got := mutationNotes(&Mutation{Rule: "env", UpdatedInput: map[string]any{}, UserNote: "rewrote the command"}, noteEvent())
+	if len(got) != 1 || got[0] != "[ollie-hooks] env: rewrote the command" {
+		t.Errorf("a set UserNote should paint one line, got %v", got)
 	}
-	out := mutationNotes(&Mutation{Rule: "env", UpdatedOutput: map[string]any{}}, noteEvent())
-	if len(out) != 1 || !strings.Contains(out[0], "rewrote the output of (Edit main.go)") {
-		t.Errorf("output rewrite note wrong: %v", out)
-	}
-}
-
-func TestEventTargetDegradesWithoutAFile(t *testing.T) {
-	bash := &Event{HookEventName: PreToolUse, ToolName: "Bash", ToolInput: []byte(`{"command":"ls"}`)}
-	if got := eventTarget(bash); got != " (Bash)" {
-		t.Errorf("no file_path should name just the tool, got %q", got)
-	}
-	if got := eventTarget(&Event{HookEventName: SessionStart}); got != "" {
-		t.Errorf("no tool should cost the line nothing, got %q", got)
+	if notes := mutationNotes(&Mutation{Rule: "env", UpdatedInput: map[string]any{}}, noteEvent()); notes != nil {
+		t.Errorf("no UserNote means no line, got %v", notes)
 	}
 }

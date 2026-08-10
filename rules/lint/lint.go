@@ -125,7 +125,10 @@ func adviseLint(ctx context.Context, ev *hook.Event) *hook.Advice {
 	for _, line := range issues {
 		b.WriteString("\n  " + line)
 	}
-	return &hook.Advice{Text: b.String()}
+	return &hook.Advice{
+		Text:     b.String(),
+		UserNote: "told the agent to fix " + issueCount(len(issues)) + " from " + spec.name + " in " + base,
+	}
 }
 
 func issueCount(n int) string {

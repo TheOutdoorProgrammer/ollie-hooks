@@ -53,9 +53,9 @@ func Decide(ev *Event) (string, error) {
 		adv = append(adv, RunGuidance()...)
 	}
 	advice := joinAdvice(adv)
-	// Advisory rules' notes ride every path: a severity downgrade changes how
-	// the model hears a rule, never whether the user sees it fire.
-	notes := checks.Notes
+	// Check and Advise notes ride every path: how the model hears a rule never
+	// decides whether the user sees it fire — the rule author does.
+	notes := append(checks.Notes, adviceNotes(adv)...)
 	if len(findings) > 0 {
 		return respond(ev.HookEventName, findings, screenText(append(findingNotes(findings, ev), notes...), echo), advice)
 	}

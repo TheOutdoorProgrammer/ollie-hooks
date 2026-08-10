@@ -1,12 +1,10 @@
 package hook
 
-// Rule notes are the one-line screen trail a fired rule leaves. Without one,
-// an acting rule is indistinguishable from a hook that never ran.
+// Rule notes are the one-line screen trail a rule chooses to leave. The author
+// decides: a result with no UserNote shows nothing, one with a UserNote shows
+// it. The framework only formats and delivers.
 
 import (
-	"encoding/json"
-	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -15,7 +13,9 @@ import (
 // mistaken for the assistant's own text.
 const notePrefix = "[ollie-hooks]"
 
-func noteLine(rule, text string) string {
+// NoteLine formats one screen note. Exported so a Display rule writing notes
+// into its own output (mermaid-stream's skip note) looks like every other one.
+func NoteLine(rule, text string) string {
 	return notePrefix + " " + rule + ": " + text
 }
 
@@ -33,8 +33,8 @@ func screenText(notes []string, echo string) string {
 	}
 }
 
-// findingNotes synthesizes one line per rule that produced findings, in
-// first-seen order. A rule's own UserNotes replace its default line.
+// findingNotes collects the UserNotes of blocking findings, grouped per rule
+// in first-seen order.
 func findingNotes(findings []Finding, ev *Event) []string {
 	var order []string
 	byRule := map[string][]Finding{}
@@ -51,26 +51,18 @@ func findingNotes(findings []Finding, ev *Event) []string {
 	return lines
 }
 
-// ruleNoteLines is one rule's screen lines for the findings it fired: its own
-// UserNotes, or one synthesized default. Advisory and blocking findings share
-// it, so a severity downgrade never costs the user the trail.
-func ruleNoteLines(rule string, fired []Finding, ev *Event) []string {
+// ruleNoteLines is one rule's screen lines: its findings' distinct UserNotes,
+// nothing synthesized. Advisory and blocking findings share it, so a severity
+// downgrade never costs the user the trail.
+func ruleNoteLines(rule string, fired []Finding, _ *Event) []string {
 	if !RuleAnnounce(rule) {
 		return nil
 	}
-	if custom := userNotes(fired); len(custom) > 0 {
-		lines := make([]string, 0, len(custom))
-		for _, n := range custom {
-			lines = append(lines, noteLine(rule, n))
-		}
-		return lines
+	var lines []string
+	for _, n := range userNotes(fired) {
+		lines = append(lines, NoteLine(rule, n))
 	}
-	n := len(fired)
-	noun := "findings"
-	if n == 1 {
-		noun = "finding"
-	}
-	return []string{noteLine(rule, fmt.Sprintf("sent the agent %d %s%s", n, noun, eventTarget(ev)))}
+	return lines
 }
 
 // userNotes collects a rule's distinct non-empty UserNotes, keeping order.
@@ -86,53 +78,33 @@ func userNotes(findings []Finding) []string {
 	return out
 }
 
-// decisionNotes is the screen line for a gate verdict. Only a deny (or its
-// elicitation cousins) earns one: an allow is the normal flow happening.
-func decisionNotes(d *Decision, ev *Event) []string {
-	if !RuleAnnounce(d.Rule) {
-		return nil
+// adviceNotes collects the UserNotes advise rules attached to their advice.
+func adviceNotes(advice []Advice) []string {
+	var lines []string
+	for _, a := range advice {
+		n := strings.TrimSpace(a.UserNote)
+		if n == "" || !RuleAnnounce(a.Rule) {
+			continue
+		}
+		lines = append(lines, NoteLine(a.Rule, n))
 	}
-	if n := strings.TrimSpace(d.UserNote); n != "" {
-		return []string{noteLine(d.Rule, n)}
-	}
-	switch d.Permission {
-	case PermissionDeny:
-		return []string{noteLine(d.Rule, "denied"+eventTarget(ev))}
-	case ActionDecline:
-		return []string{noteLine(d.Rule, "declined the elicitation")}
-	case ActionCancel:
-		return []string{noteLine(d.Rule, "cancelled the elicitation")}
-	}
-	return nil
+	return lines
 }
 
-// mutationNotes is the screen line for a rewrite, named by what changed.
-func mutationNotes(m *Mutation, ev *Event) []string {
-	if !RuleAnnounce(m.Rule) {
+// decisionNotes is a gate's screen line, shown only when the author set one.
+func decisionNotes(d *Decision, _ *Event) []string {
+	n := strings.TrimSpace(d.UserNote)
+	if n == "" || !RuleAnnounce(d.Rule) {
 		return nil
 	}
-	if n := strings.TrimSpace(m.UserNote); n != "" {
-		return []string{noteLine(m.Rule, n)}
-	}
-	what := "input"
-	if m.UpdatedOutput != nil {
-		what = "output"
-	}
-	return []string{noteLine(m.Rule, "rewrote the "+what+" of"+eventTarget(ev))}
+	return []string{NoteLine(d.Rule, n)}
 }
 
-// eventTarget names what a rule acted on: the tool, plus the file's basename
-// when the input carries one. Leading space included, so a target-less event
-// costs the line nothing.
-func eventTarget(ev *Event) string {
-	if ev == nil || ev.ToolName == "" {
-		return ""
+// mutationNotes is a rewrite's screen line, shown only when the author set one.
+func mutationNotes(m *Mutation, _ *Event) []string {
+	n := strings.TrimSpace(m.UserNote)
+	if n == "" || !RuleAnnounce(m.Rule) {
+		return nil
 	}
-	var in struct {
-		FilePath string `json:"file_path"`
-	}
-	if err := json.Unmarshal(ev.ToolInput, &in); err == nil && in.FilePath != "" {
-		return " (" + ev.ToolName + " " + filepath.Base(in.FilePath) + ")"
-	}
-	return " (" + ev.ToolName + ")"
+	return []string{NoteLine(m.Rule, n)}
 }

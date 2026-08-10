@@ -167,6 +167,9 @@ func TestOverWideFenceExplainsItself(t *testing.T) {
 	if !strings.Contains(got, "width_cap is 5") || !strings.Contains(got, "columns") {
 		t.Errorf("the note must quote the measured width and the cap, got %q", got)
 	}
+	if !strings.Contains(got, "\n\n[ollie-hooks] mermaid-stream:") {
+		t.Errorf("the note must sit prefixed on its own line after a blank, got %q", got)
+	}
 }
 
 // A fence that renders needs no note; one under a good render would read as an
