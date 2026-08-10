@@ -53,22 +53,25 @@ func Decide(ev *Event) (string, error) {
 		adv = append(adv, RunGuidance()...)
 	}
 	advice := joinAdvice(adv)
+	// Advisory rules' notes ride every path: a severity downgrade changes how
+	// the model hears a rule, never whether the user sees it fire.
+	notes := checks.Notes
 	if len(findings) > 0 {
-		return respond(ev.HookEventName, findings, screenText(findingNotes(findings, ev), echo), advice)
+		return respond(ev.HookEventName, findings, screenText(append(findingNotes(findings, ev), notes...), echo), advice)
 	}
 	// Gate before Rewrite: a gate can approve or deny outright, and running it
 	// only after RunChecks means a Check deny short-circuits before an interactive
 	// gate ever opens.
 	if d := RunGates(ev); d != nil {
-		return respondDecision(ev.HookEventName, d, screenText(decisionNotes(d, ev), echo), advice)
+		return respondDecision(ev.HookEventName, d, screenText(append(decisionNotes(d, ev), notes...), echo), advice)
 	}
 	// Rewrites are event-scoped by the registry: PreToolUse transforms the
 	// input, PostToolUse the result Claude is about to read.
 	if m := RunRewrites(ev); m != nil {
-		return respondRewrite(ev.HookEventName, m, screenText(mutationNotes(m, ev), echo), advice)
+		return respondRewrite(ev.HookEventName, m, screenText(append(mutationNotes(m, ev), notes...), echo), advice)
 	}
-	if echo != "" || advice != "" {
-		return respondPassive(ev.HookEventName, echo, advice)
+	if echo != "" || advice != "" || len(notes) > 0 {
+		return respondPassive(ev.HookEventName, screenText(notes, echo), advice)
 	}
 	return "", nil
 }

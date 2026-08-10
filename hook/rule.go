@@ -341,6 +341,9 @@ func RunGuidance() []Advice {
 type CheckResults struct {
 	Findings   []Finding
 	Advisories []Advice
+	// Notes are the advisory rules' screen lines, built here because the
+	// per-rule findings are gone by the time Decide sees an Advisory.
+	Notes []string
 }
 
 // RunChecks executes every matching Check rule, routing each rule's output by
@@ -396,6 +399,7 @@ func RunChecks(ev *Event) CheckResults {
 			// Same text, delivered as context instead of a refusal. An advisory
 			// never short-circuits: it is not a diagnosis competing to be heard.
 			res.Advisories = append(res.Advisories, Advice{Rule: r.ID, Text: advisoryText(fired)})
+			res.Notes = append(res.Notes, ruleNoteLines(r.ID, fired, ev)...)
 			continue
 		}
 		if r.SingleFailure {

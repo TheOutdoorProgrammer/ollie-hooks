@@ -50,6 +50,25 @@ func TestUserNoteReplacesTheDefaultLine(t *testing.T) {
 	}
 }
 
+// lint runs at advisory severity, and it is the whole poster child for notes:
+// downgrading how the model hears a rule must not hide it from the user.
+func TestAdvisoryFindingsStillAnnounce(t *testing.T) {
+	writeUserConfig(t, "[rules.lint]\nenabled = true\nseverity = \"advisory\"\n")
+	withOnlyRule(t, blockingRule("lint", Finding{Message: "unquoted variable"}))
+	out, err := Decide(noteEvent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"[ollie-hooks] lint: sent the agent 1 finding (Edit main.go)", `"additionalContext"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("advisory envelope missing %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, `"permissionDecision"`) {
+		t.Errorf("an advisory must not block: %s", out)
+	}
+}
+
 func TestAnnounceOffSilencesARule(t *testing.T) {
 	writeUserConfig(t, "[rules.lint]\nenabled = true\nannounce = false\n")
 	withOnlyRule(t, blockingRule("lint", Finding{Message: "a"}))

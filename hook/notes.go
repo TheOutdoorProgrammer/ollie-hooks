@@ -46,23 +46,31 @@ func findingNotes(findings []Finding, ev *Event) []string {
 	}
 	var lines []string
 	for _, rule := range order {
-		if !RuleAnnounce(rule) {
-			continue
-		}
-		if custom := userNotes(byRule[rule]); len(custom) > 0 {
-			for _, n := range custom {
-				lines = append(lines, noteLine(rule, n))
-			}
-			continue
-		}
-		n := len(byRule[rule])
-		noun := "findings"
-		if n == 1 {
-			noun = "finding"
-		}
-		lines = append(lines, noteLine(rule, fmt.Sprintf("sent the agent %d %s%s", n, noun, eventTarget(ev))))
+		lines = append(lines, ruleNoteLines(rule, byRule[rule], ev)...)
 	}
 	return lines
+}
+
+// ruleNoteLines is one rule's screen lines for the findings it fired: its own
+// UserNotes, or one synthesized default. Advisory and blocking findings share
+// it, so a severity downgrade never costs the user the trail.
+func ruleNoteLines(rule string, fired []Finding, ev *Event) []string {
+	if !RuleAnnounce(rule) {
+		return nil
+	}
+	if custom := userNotes(fired); len(custom) > 0 {
+		lines := make([]string, 0, len(custom))
+		for _, n := range custom {
+			lines = append(lines, noteLine(rule, n))
+		}
+		return lines
+	}
+	n := len(fired)
+	noun := "findings"
+	if n == 1 {
+		noun = "finding"
+	}
+	return []string{noteLine(rule, fmt.Sprintf("sent the agent %d %s%s", n, noun, eventTarget(ev)))}
 }
 
 // userNotes collects a rule's distinct non-empty UserNotes, keeping order.
