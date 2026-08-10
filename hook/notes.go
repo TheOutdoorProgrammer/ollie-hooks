@@ -19,18 +19,40 @@ func NoteLine(rule, text string) string {
 	return notePrefix + " " + rule + ": " + text
 }
 
-// screenText joins rule notes with a Display echo into one systemMessage.
-// Notes lead: they are one line each, and an echo can be a whole Bash output.
-func screenText(notes []string, echo string) string {
-	joined := strings.Join(notes, "\n")
-	switch {
-	case joined == "":
-		return echo
-	case echo == "":
-		return joined
-	default:
-		return joined + "\n" + echo
+// pendingNotesID namespaces the framework's own state bucket: notes born on
+// tool events wait here for the next MessageDisplay delta to paint them.
+const pendingNotesID = "pending-notes"
+
+type pendingNotes struct {
+	Lines []string `json:"lines"`
+}
+
+// queueNotes stores lines for the session's next streamed message. Notes ride
+// displayContent rather than systemMessage, whose "<Event> says:" framing the
+// harness adds and no hook can remove; the queue bridges the two events.
+func queueNotes(sessionID string, lines []string) {
+	if len(lines) == 0 || sessionID == "" {
+		return
 	}
+	store := RuleState(pendingNotesID).Scoped(sessionID)
+	p := &pendingNotes{}
+	store.Load(p)
+	p.Lines = append(p.Lines, lines...)
+	_ = store.Save(p)
+}
+
+// flushNotes drains the session's queued notes, once.
+func flushNotes(sessionID string) []string {
+	if sessionID == "" {
+		return nil
+	}
+	store := RuleState(pendingNotesID).Scoped(sessionID)
+	p := &pendingNotes{}
+	if !store.Load(p) {
+		return nil
+	}
+	store.Clear()
+	return p.Lines
 }
 
 // findingNotes collects the UserNotes of blocking findings, grouped per rule

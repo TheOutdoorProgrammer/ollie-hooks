@@ -54,7 +54,7 @@ Only the field matching each rule's declared `verb` is read:
 
 A `Rewrite`'s `updatedInput` (and a `Gate`'s) replaces the **whole** tool input, so start from the decoded input and hand back every field you did not change, or the ones you omit are dropped.
 
-Screen notes are yours to write: add `"userNote": "..."` to a finding, decision or mutation and the user sees it as one `[ollie-hooks] <rule>: ...` line.
+Screen notes are yours to write: add `"userNote": "..."` to a finding, advice, decision or mutation and the user sees it as one `[ollie-hooks] <rule>: ...` line atop the session's next streamed message.
 No `userNote` means no line, and `announce = false` under `[rules.<id>]` lets the user silence your rule's notes.
 
 A single-rule endpoint can answer with the bare response.

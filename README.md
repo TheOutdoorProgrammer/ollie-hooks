@@ -175,8 +175,10 @@ Two optional extras ride alongside the verb, both run by the framework.
 **`Guidance`** is a `func() string` whose text reaches the model at `SessionStart`, for a rule whose limits are cheaper taught than discovered (`mermaid-stream` quotes its width cap).
 Enabled rules only, and it needs no extra registration.
 
-**Screen notes** are the author's call: set `UserNote` on a `Finding`, `Advice`, `Decision` or `Mutation` and the user sees one `[ollie-hooks] <rule>: ...` line via `systemMessage`, which `verbose` never gates.
+**Screen notes** are the author's call: set `UserNote` on a `Finding`, `Advice`, `Decision` or `Mutation` and the user sees one `[ollie-hooks] <rule>: ...` line.
 No `UserNote`, no line: the framework formats and delivers, it never invents.
+Notes queue and paint atop the session's next streamed message (`displayContent`), because the alternative, `systemMessage`, is framed by the harness with `<Event> says:` and no hook can remove that.
+The trade: like every display rewrite, notes need `verbose` off, and they appear at the next message rather than pinned to the tool call.
 `announce = false` under `[rules.<id>]` silences a rule's notes without touching what the model hears.
 
 `hook/` carries what a rule needs and rules should not re-solve: config loading, per-rule JSON state, guarded subprocess execution, ANSI colour, finding layout and wrapping, and `EditedFile()` for scoping a check to what a change actually introduced. `hook/hooktest` has event fixtures so a rule can be tested without a running Claude Code.

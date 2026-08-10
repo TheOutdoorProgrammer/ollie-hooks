@@ -32,8 +32,19 @@ func Decide(ev *Event) (string, error) {
 	// also the hottest event — once per delta — so it takes the short path and
 	// never pays for the rules it could not use anyway.
 	if ev.HookEventName == MessageDisplay {
+		text, rewritten := ev.Delta, false
 		if dc := RunDisplays(ev); dc != nil {
-			return respondDisplay(ev.HookEventName, dc)
+			text, rewritten = dc.Text, true
+		}
+		// Queued rule notes paint here, atop the next streamed text, because
+		// this is the one event whose output escapes the harness's
+		// "<Event> says:" framing.
+		if notes := flushNotes(ev.SessionID); len(notes) > 0 {
+			text = strings.Join(notes, "\n") + "\n\n" + text
+			rewritten = true
+		}
+		if rewritten {
+			return respondDisplay(MessageDisplay, &DisplayContent{Text: text})
 		}
 		return "", nil
 	}
@@ -53,25 +64,30 @@ func Decide(ev *Event) (string, error) {
 		adv = append(adv, RunGuidance()...)
 	}
 	advice := joinAdvice(adv)
-	// Check and Advise notes ride every path: how the model hears a rule never
-	// decides whether the user sees it fire — the rule author does.
+	// Check and Advise notes queue for the next streamed message: how the
+	// model hears a rule never decides whether the user sees it fire — the
+	// rule author does.
 	notes := append(checks.Notes, adviceNotes(adv)...)
 	if len(findings) > 0 {
-		return respond(ev.HookEventName, findings, screenText(append(findingNotes(findings, ev), notes...), echo), advice)
+		queueNotes(ev.SessionID, append(findingNotes(findings, ev), notes...))
+		return respond(ev.HookEventName, findings, echo, advice)
 	}
 	// Gate before Rewrite: a gate can approve or deny outright, and running it
 	// only after RunChecks means a Check deny short-circuits before an interactive
 	// gate ever opens.
 	if d := RunGates(ev); d != nil {
-		return respondDecision(ev.HookEventName, d, screenText(append(decisionNotes(d, ev), notes...), echo), advice)
+		queueNotes(ev.SessionID, append(decisionNotes(d, ev), notes...))
+		return respondDecision(ev.HookEventName, d, echo, advice)
 	}
 	// Rewrites are event-scoped by the registry: PreToolUse transforms the
 	// input, PostToolUse the result Claude is about to read.
 	if m := RunRewrites(ev); m != nil {
-		return respondRewrite(ev.HookEventName, m, screenText(append(mutationNotes(m, ev), notes...), echo), advice)
+		queueNotes(ev.SessionID, append(mutationNotes(m, ev), notes...))
+		return respondRewrite(ev.HookEventName, m, echo, advice)
 	}
-	if echo != "" || advice != "" || len(notes) > 0 {
-		return respondPassive(ev.HookEventName, screenText(notes, echo), advice)
+	queueNotes(ev.SessionID, notes)
+	if echo != "" || advice != "" {
+		return respondPassive(ev.HookEventName, echo, advice)
 	}
 	return "", nil
 }

@@ -14,13 +14,25 @@ func blockingRule(id string, findings ...Finding) Rule {
 }
 
 func noteEvent() *Event {
-	return &Event{HookEventName: PreToolUse, ToolName: "Edit",
+	return &Event{HookEventName: PreToolUse, ToolName: "Edit", SessionID: "s1",
 		ToolInput: []byte(`{"file_path":"/repo/cmd/main.go"}`)}
 }
 
-// The author decides what shows: a finding with a UserNote paints the screen,
-// one without stays invisible to the user.
-func TestUserNotePaintsTheScreen(t *testing.T) {
+// flush streams one delta through Decide and returns the envelope, which is
+// where queued notes are due to appear.
+func flush(t *testing.T, session, delta string) string {
+	t.Helper()
+	out, err := Decide(&Event{HookEventName: MessageDisplay, SessionID: session,
+		MessageID: "m1", Delta: delta, Final: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// The author decides what shows: a finding with a UserNote queues a line that
+// paints atop the session's next streamed message.
+func TestUserNoteQueuesForTheNextMessage(t *testing.T) {
 	writeUserConfig(t, "")
 	withOnlyRule(t, blockingRule("lint",
 		Finding{Message: "a", UserNote: "told the agent to fix 2 lint issues"}))
@@ -28,10 +40,19 @@ func TestUserNotePaintsTheScreen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"systemMessage"`, "[ollie-hooks] lint: told the agent to fix 2 lint issues"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("envelope missing %q: %s", want, out)
+	if strings.Contains(out, "systemMessage") {
+		t.Errorf("notes must not ride systemMessage and its says: framing: %s", out)
+	}
+	// The envelope is JSON, so the blank line separating notes from the delta
+	// arrives as the escaped \n\n sequence.
+	shown := flush(t, "s1", "next message text")
+	for _, want := range []string{`"displayContent"`, `[ollie-hooks] lint: told the agent to fix 2 lint issues\n\nnext message text`} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("flushed delta missing %q: %s", want, shown)
 		}
+	}
+	if again := flush(t, "s1", "later delta"); again != "" {
+		t.Errorf("notes must flush once, got %s", again)
 	}
 }
 
@@ -42,17 +63,17 @@ func TestNoUserNoteMeansNoScreenLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "systemMessage") {
-		t.Errorf("the framework must not synthesize a note the author never wrote: %s", out)
-	}
 	if !strings.Contains(out, `"permissionDecision":"deny"`) {
 		t.Errorf("the deny itself must survive: %s", out)
+	}
+	if shown := flush(t, "s1", "next message text"); shown != "" {
+		t.Errorf("the framework must not synthesize a note the author never wrote: %s", shown)
 	}
 }
 
 // lint advises rather than checks, and it is the poster child for notes: how
 // the model hears a rule must not decide whether the user sees it fire.
-func TestAdviceUserNoteAnnounces(t *testing.T) {
+func TestAdviceUserNoteQueues(t *testing.T) {
 	writeUserConfig(t, "")
 	withOnlyRule(t, Rule{
 		ID: "lint", Events: []EventName{PostToolUse}, EnabledByDefault: true,
@@ -60,14 +81,15 @@ func TestAdviceUserNoteAnnounces(t *testing.T) {
 			return &Advice{Text: "golangci-lint reported 3 issues", UserNote: "told the agent to fix 3 issues"}
 		},
 	})
-	out, err := Decide(&Event{HookEventName: PostToolUse, ToolName: "Edit"})
+	out, err := Decide(&Event{HookEventName: PostToolUse, ToolName: "Edit", SessionID: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"[ollie-hooks] lint: told the agent to fix 3 issues", `"additionalContext"`} {
-		if !strings.Contains(out, want) {
-			t.Errorf("advice envelope missing %q: %s", want, out)
-		}
+	if !strings.Contains(out, `"additionalContext"`) {
+		t.Errorf("the model's advice channel must survive: %s", out)
+	}
+	if !strings.Contains(flush(t, "s1", "text"), "[ollie-hooks] lint: told the agent to fix 3 issues") {
+		t.Error("advice UserNote never flushed")
 	}
 }
 
@@ -80,35 +102,58 @@ func TestAdvisoryFindingsKeepTheirNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "[ollie-hooks] lint: told the agent to fix 1 issue") {
-		t.Errorf("advisory note lost: %s", out)
-	}
 	if strings.Contains(out, `"permissionDecision"`) {
 		t.Errorf("an advisory must not block: %s", out)
+	}
+	if !strings.Contains(flush(t, "s1", "text"), "[ollie-hooks] lint: told the agent to fix 1 issue") {
+		t.Error("advisory note lost")
 	}
 }
 
 func TestAnnounceOffSilencesARule(t *testing.T) {
 	writeUserConfig(t, "[rules.lint]\nenabled = true\nannounce = false\n")
 	withOnlyRule(t, blockingRule("lint", Finding{Message: "a", UserNote: "noisy"}))
-	out, err := Decide(noteEvent())
-	if err != nil {
+	if _, err := Decide(noteEvent()); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "systemMessage") {
-		t.Errorf("announce = false must leave the screen alone, got %s", out)
-	}
-	if !strings.Contains(out, `"permissionDecision":"deny"`) {
-		t.Errorf("the deny itself must survive: %s", out)
+	if shown := flush(t, "s1", "text"); shown != "" {
+		t.Errorf("announce = false must leave the screen alone, got %s", shown)
 	}
 }
 
-// Notes and a Display echo share systemMessage; the short notes lead.
-func TestNotesLeadTheDisplayEcho(t *testing.T) {
-	got := screenText([]string{NoteLine("lint", "note one")}, "echoed bash output")
-	if !strings.HasPrefix(got, "[ollie-hooks] lint: note one\n") ||
-		!strings.HasSuffix(got, "echoed bash output") {
-		t.Errorf("notes must lead the echo, got %q", got)
+// Sessions must not read each other's queue: the state is scoped by session.
+func TestNotesStayInTheirSession(t *testing.T) {
+	writeUserConfig(t, "")
+	withOnlyRule(t, blockingRule("lint", Finding{Message: "a", UserNote: "session one only"}))
+	if _, err := Decide(noteEvent()); err != nil {
+		t.Fatal(err)
+	}
+	if shown := flush(t, "other-session", "text"); shown != "" {
+		t.Errorf("another session flushed s1's notes: %s", shown)
+	}
+	if !strings.Contains(flush(t, "s1", "text"), "session one only") {
+		t.Error("s1's notes lost")
+	}
+}
+
+// Queued notes compose with a Display rewrite of the same delta instead of
+// fighting it: the rewrite happens, the notes go on top.
+func TestNotesComposeWithADisplayRewrite(t *testing.T) {
+	writeUserConfig(t, "")
+	withOnlyRule(t, blockingRule("lint", Finding{Message: "a", UserNote: "one note"}))
+	if _, err := Decide(noteEvent()); err != nil {
+		t.Fatal(err)
+	}
+	restore := SwapRegistry([]Rule{{
+		ID: "shout", Events: []EventName{MessageDisplay}, EnabledByDefault: true,
+		Display: func(_ context.Context, ev *Event) *DisplayContent {
+			return &DisplayContent{Text: strings.ToUpper(ev.Delta)}
+		},
+	}})
+	defer restore()
+	shown := flush(t, "s1", "quiet text")
+	if !strings.Contains(shown, `[ollie-hooks] lint: one note\n\nQUIET TEXT`) {
+		t.Errorf("notes must lead the rewritten delta, got %s", shown)
 	}
 }
 
