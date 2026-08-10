@@ -1,6 +1,10 @@
 package mermaid
 
-import "github.com/TheOutdoorProgrammer/ollie-hooks/hook"
+import (
+	"fmt"
+
+	"github.com/TheOutdoorProgrammer/ollie-hooks/hook"
+)
 
 // RuleID is the registry ID and the [rules.<id>] config section name.
 const RuleID = "mermaid-stream"
@@ -29,6 +33,21 @@ func Register() {
 				Install: "go install github.com/AlexanderGrooff/mermaid-ascii@latest",
 			}}
 		},
-		Display: displayMermaidStream,
+		Display:  displayMermaidStream,
+		Guidance: guidance,
 	})
+}
+
+// guidance tells the model at session start how to draw a diagram that will
+// actually render, so the width cap stops being discovered the hard way.
+func guidance() string {
+	cfg := loadConfig()
+	if !cfg.SessionGuidance {
+		return ""
+	}
+	return fmt.Sprintf("Mermaid fences in this terminal render as ASCII art in place. "+
+		"Only graph/flowchart, sequenceDiagram and erDiagram render; a render wider than "+
+		"%d columns is skipped and the fence stays plain text. Renders stay narrow with "+
+		"short node labels, TD orientation past about 4 nodes, and no <br/> or HTML "+
+		"inside labels.", cfg.WidthCap)
 }

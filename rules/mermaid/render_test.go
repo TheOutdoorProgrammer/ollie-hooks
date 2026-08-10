@@ -84,3 +84,18 @@ func TestMermaidRespectsDisabled(t *testing.T) {
 		t.Errorf("enabled=false must disable the rule, got %q", dc.Text)
 	}
 }
+
+func TestGuidanceCarriesTheConfiguredCap(t *testing.T) {
+	hooktest.Config(t, RuleID, "width_cap = 90")
+	got := guidance()
+	if !strings.Contains(got, "90 columns") {
+		t.Errorf("guidance must quote the live cap, got %q", got)
+	}
+}
+
+func TestGuidanceRespectsSessionGuidanceOff(t *testing.T) {
+	hooktest.Config(t, RuleID, "session_guidance = false")
+	if got := guidance(); got != "" {
+		t.Errorf("session_guidance = false must silence guidance, got %q", got)
+	}
+}
