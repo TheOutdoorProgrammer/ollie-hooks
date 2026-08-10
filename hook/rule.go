@@ -136,6 +136,9 @@ type Decision struct {
 	// Reason explains the verdict. Multiline is fine, it lands in a JSON string
 	// rather than the rendered findings table.
 	Reason string `json:"reason,omitempty"`
+	// UserNote replaces the default screen line for a deny ("denied Bash").
+	// The user's channel; Reason stays the model's.
+	UserNote string `json:"userNote,omitempty"`
 	// UpdatedInput replaces the tool's arguments. Allowed calls only, and it
 	// replaces the WHOLE object, so start from the decoded input.
 	UpdatedInput map[string]any `json:"updatedInput,omitempty"`
@@ -161,6 +164,9 @@ type Mutation struct {
 	// Note rides along as additionalContext. A rewrite the model cannot see is
 	// confusing: it should learn that its input or output changed, and why.
 	Note string `json:"note,omitempty"`
+	// UserNote replaces the default screen line for this action. The user's
+	// channel, not the model's — that is Note, above.
+	UserNote string `json:"userNote,omitempty"`
 }
 
 // Finding is one violation: which rule fired and what the model should do
@@ -169,6 +175,9 @@ type Mutation struct {
 type Finding struct {
 	Rule    string `json:"rule"`
 	Message string `json:"message"`
+	// UserNote replaces the rule's default screen line ("sent the agent N
+	// findings"). One line for the user; the model never sees it.
+	UserNote string `json:"userNote,omitempty"`
 }
 
 var registry []Rule

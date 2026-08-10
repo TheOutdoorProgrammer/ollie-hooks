@@ -74,6 +74,19 @@ func RuleEnabled(id string, byDefault bool) bool {
 	return *cfg.Enabled
 }
 
+// RuleAnnounce reports whether [rules.<id>].announce lets this rule's actions
+// print a note on the user's screen. Absent means yes: silence is opt-in,
+// because an invisible deny reads as the hook not running at all.
+func RuleAnnounce(id string) bool {
+	cfg := struct {
+		Announce *bool `toml:"announce"`
+	}{}
+	if !loadConfig(id, &cfg) || cfg.Announce == nil {
+		return true
+	}
+	return *cfg.Announce
+}
+
 // Validator lets a config type repair itself after loading, so a rule's
 // defaults are enforced once, not by a hand-written dance after every load.
 type Validator interface{ Validate() }
