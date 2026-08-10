@@ -125,9 +125,11 @@ func adviseLint(ctx context.Context, ev *hook.Event) *hook.Advice {
 	for _, line := range issues {
 		b.WriteString("\n  " + line)
 	}
+	// System: linter feedback belongs pinned at the edit that earned it, not
+	// floating atop whatever the assistant says next.
 	return &hook.Advice{
-		Text:     b.String(),
-		UserNotes: []hook.UserNote{{Note: "told the agent to fix " + issueCount(len(issues)) + " from " + spec.name + " in " + base}},
+		Text:      b.String(),
+		UserNotes: []hook.UserNote{{System: true, Note: "told the agent to fix " + issueCount(len(issues)) + " from " + spec.name + " in " + base}},
 	}
 }
 
