@@ -35,7 +35,7 @@ func flush(t *testing.T, session, delta string) string {
 func TestUserNoteQueuesForTheNextMessage(t *testing.T) {
 	writeUserConfig(t, "")
 	withOnlyRule(t, blockingRule("lint",
-		Finding{Message: "a", UserNote: "told the agent to fix 2 lint issues"}))
+		Finding{Message: "a", UserNotes: []UserNote{{Note: "told the agent to fix 2 lint issues"}}}))
 	out, err := Decide(noteEvent())
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestAdviceUserNoteQueues(t *testing.T) {
 	withOnlyRule(t, Rule{
 		ID: "lint", Events: []EventName{PostToolUse}, EnabledByDefault: true,
 		Advise: func(context.Context, *Event) *Advice {
-			return &Advice{Text: "golangci-lint reported 3 issues", UserNote: "told the agent to fix 3 issues"}
+			return &Advice{Text: "golangci-lint reported 3 issues", UserNotes: []UserNote{{Note: "told the agent to fix 3 issues"}}}
 		},
 	})
 	out, err := Decide(&Event{HookEventName: PostToolUse, ToolName: "Edit", SessionID: "s1"})
@@ -97,7 +97,7 @@ func TestAdviceUserNoteQueues(t *testing.T) {
 func TestAdvisoryFindingsKeepTheirNote(t *testing.T) {
 	writeUserConfig(t, "[rules.lint]\nenabled = true\nseverity = \"advisory\"\n")
 	withOnlyRule(t, blockingRule("lint",
-		Finding{Message: "unquoted variable", UserNote: "told the agent to fix 1 issue"}))
+		Finding{Message: "unquoted variable", UserNotes: []UserNote{{Note: "told the agent to fix 1 issue"}}}))
 	out, err := Decide(noteEvent())
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestAdvisoryFindingsKeepTheirNote(t *testing.T) {
 
 func TestAnnounceOffSilencesARule(t *testing.T) {
 	writeUserConfig(t, "[rules.lint]\nenabled = true\nannounce = false\n")
-	withOnlyRule(t, blockingRule("lint", Finding{Message: "a", UserNote: "noisy"}))
+	withOnlyRule(t, blockingRule("lint", Finding{Message: "a", UserNotes: []UserNote{{Note: "noisy"}}}))
 	if _, err := Decide(noteEvent()); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestAnnounceOffSilencesARule(t *testing.T) {
 // Sessions must not read each other's queue: the state is scoped by session.
 func TestNotesStayInTheirSession(t *testing.T) {
 	writeUserConfig(t, "")
-	withOnlyRule(t, blockingRule("lint", Finding{Message: "a", UserNote: "session one only"}))
+	withOnlyRule(t, blockingRule("lint", Finding{Message: "a", UserNotes: []UserNote{{Note: "session one only"}}}))
 	if _, err := Decide(noteEvent()); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestNotesStayInTheirSession(t *testing.T) {
 // fighting it: the rewrite happens, the notes go on top.
 func TestNotesComposeWithADisplayRewrite(t *testing.T) {
 	writeUserConfig(t, "")
-	withOnlyRule(t, blockingRule("lint", Finding{Message: "a", UserNote: "one note"}))
+	withOnlyRule(t, blockingRule("lint", Finding{Message: "a", UserNotes: []UserNote{{Note: "one note"}}}))
 	if _, err := Decide(noteEvent()); err != nil {
 		t.Fatal(err)
 	}
@@ -159,22 +159,83 @@ func TestNotesComposeWithADisplayRewrite(t *testing.T) {
 
 func TestGateNoteIsAuthorControlled(t *testing.T) {
 	writeUserConfig(t, "")
-	got := decisionNotes(&Decision{Rule: "gate", Permission: PermissionDeny, UserNote: "denied the deploy"}, noteEvent())
-	if len(got) != 1 || got[0] != "[ollie-hooks] gate: denied the deploy" {
-		t.Errorf("a set UserNote should paint one line, got %v", got)
+	withOnlyRule(t, Rule{
+		ID: "gate", Events: []EventName{PreToolUse}, EnabledByDefault: true,
+		Gate: func(context.Context, *Event) *Decision {
+			return &Decision{Permission: PermissionDeny, Reason: "no",
+				UserNotes: []UserNote{{Note: "denied the deploy"}}}
+		},
+	})
+	if _, err := Decide(noteEvent()); err != nil {
+		t.Fatal(err)
 	}
-	if notes := decisionNotes(&Decision{Rule: "gate", Permission: PermissionDeny}, noteEvent()); notes != nil {
-		t.Errorf("no UserNote means no line, got %v", notes)
+	if !strings.Contains(flush(t, "s1", "text"), "[ollie-hooks] gate: denied the deploy") {
+		t.Error("gate UserNote never flushed")
 	}
 }
 
 func TestMutationNoteIsAuthorControlled(t *testing.T) {
 	writeUserConfig(t, "")
-	got := mutationNotes(&Mutation{Rule: "env", UpdatedInput: map[string]any{}, UserNote: "rewrote the command"}, noteEvent())
-	if len(got) != 1 || got[0] != "[ollie-hooks] env: rewrote the command" {
-		t.Errorf("a set UserNote should paint one line, got %v", got)
+	withOnlyRule(t, Rule{
+		ID: "env", Events: []EventName{PreToolUse}, EnabledByDefault: true,
+		Rewrite: func(context.Context, *Event) *Mutation {
+			return &Mutation{UpdatedInput: map[string]any{"command": "x"},
+				UserNotes: []UserNote{{Note: "rewrote the command"}}}
+		},
+	})
+	if _, err := Decide(noteEvent()); err != nil {
+		t.Fatal(err)
 	}
-	if notes := mutationNotes(&Mutation{Rule: "env", UpdatedInput: map[string]any{}}, noteEvent()); notes != nil {
-		t.Errorf("no UserNote means no line, got %v", notes)
+	if !strings.Contains(flush(t, "s1", "text"), "[ollie-hooks] env: rewrote the command") {
+		t.Error("mutation UserNote never flushed")
+	}
+}
+
+// The user's config outranks the author: notes = "system" relocates a queued
+// note to the envelope, notes = "display" does the reverse.
+func TestConfigOverridesNotePlacement(t *testing.T) {
+	writeUserConfig(t, "[rules.lint]\nenabled = true\nnotes = \"system\"\n")
+	withOnlyRule(t, blockingRule("lint",
+		Finding{Message: "a", UserNotes: []UserNote{{Note: "relocated"}}}))
+	out, err := Decide(noteEvent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"systemMessage":"↓\n[ollie-hooks] lint: relocated"`) {
+		t.Errorf("notes = \"system\" must pin a queued note to the envelope: %s", out)
+	}
+	if shown := flush(t, "s1", "text"); shown != "" {
+		t.Errorf("a relocated note must not also queue, got %s", shown)
+	}
+
+	writeUserConfig(t, "[rules.lint]\nenabled = true\nnotes = \"display\"\n")
+	out, err = Decide(noteEvent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "systemMessage") {
+		t.Errorf("notes = \"display\" must keep the envelope clean: %s", out)
+	}
+	if !strings.Contains(flush(t, "s1", "text"), "[ollie-hooks] lint: relocated") {
+		t.Error("displayed note lost")
+	}
+}
+
+// System notes pin to the event's own envelope instead of queueing: framed by
+// the harness's "<Event> says:", led by a newline so the note sits under it.
+func TestSystemNotePinsToTheEvent(t *testing.T) {
+	writeUserConfig(t, "")
+	withOnlyRule(t, blockingRule("lint",
+		Finding{Message: "a", UserNotes: []UserNote{{System: true, Note: "fix this now"}}}))
+	out, err := Decide(noteEvent())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The leading newline survives via the ↓ whitespace guard, JSON-escaped.
+	if !strings.Contains(out, `"systemMessage":"↓\n[ollie-hooks] lint: fix this now"`) {
+		t.Errorf("system note must pin to the envelope on its own line: %s", out)
+	}
+	if shown := flush(t, "s1", "text"); shown != "" {
+		t.Errorf("a system note must not also queue, got %s", shown)
 	}
 }

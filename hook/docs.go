@@ -66,12 +66,16 @@ func (r Rule) UniversalKeys() []KeyDoc {
 		})
 	}
 	// Display rules paint the screen already; every other verb can attach a
-	// UserNote, so every other verb gets the silencer.
+	// UserNote, so every other verb gets the silencer and the placement knob.
 	if r.Display == nil {
 		keys = append(keys, KeyDoc{
 			Key:     "announce",
 			Doc:     "show the one-line screen notes this rule attaches to its results",
 			Default: true,
+		}, KeyDoc{
+			Key:     "notes",
+			Doc:     `force this rule's notes "system" (pinned to the event) or "display" (atop the next message); empty = the author's per-note choice`,
+			Default: "",
 		})
 	}
 	timeout := r.Timeout

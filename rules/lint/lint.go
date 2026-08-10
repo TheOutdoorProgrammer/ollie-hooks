@@ -127,7 +127,7 @@ func adviseLint(ctx context.Context, ev *hook.Event) *hook.Advice {
 	}
 	return &hook.Advice{
 		Text:     b.String(),
-		UserNote: "told the agent to fix " + issueCount(len(issues)) + " from " + spec.name + " in " + base,
+		UserNotes: []hook.UserNote{{Note: "told the agent to fix " + issueCount(len(issues)) + " from " + spec.name + " in " + base}},
 	}
 }
 

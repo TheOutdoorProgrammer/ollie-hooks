@@ -87,6 +87,25 @@ func RuleAnnounce(id string) bool {
 	return *cfg.Announce
 }
 
+// RuleNotesPlacement reads [rules.<id>].notes: "system" or "display" forces
+// every note of this rule there, anything else defers to the author's per-note
+// choice. The user outranks the author on their own screen.
+func RuleNotesPlacement(id string) (system, forced bool) {
+	cfg := struct {
+		Notes string `toml:"notes"`
+	}{}
+	if !loadConfig(id, &cfg) {
+		return false, false
+	}
+	switch cfg.Notes {
+	case "system":
+		return true, true
+	case "display":
+		return false, true
+	}
+	return false, false
+}
+
 // Validator lets a config type repair itself after loading, so a rule's
 // defaults are enforced once, not by a hand-written dance after every load.
 type Validator interface{ Validate() }

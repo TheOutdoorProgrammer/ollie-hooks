@@ -64,30 +64,34 @@ func Decide(ev *Event) (string, error) {
 		adv = append(adv, RunGuidance()...)
 	}
 	advice := joinAdvice(adv)
-	// Check and Advise notes queue for the next streamed message: how the
-	// model hears a rule never decides whether the user sees it fire — the
-	// rule author does.
-	notes := append(checks.Notes, adviceNotes(adv)...)
+	// Notes split by the author's placement: System pins to this envelope's
+	// systemMessage, the rest queue for the next streamed message. How the
+	// model hears a rule never decides whether the user sees it fire.
+	notes := noteLines{Queued: checks.QueuedNotes, System: checks.SystemNotes}
+	notes.merge(adviceNotes(adv))
 	if len(findings) > 0 {
-		queueNotes(ev.SessionID, append(findingNotes(findings, ev), notes...))
-		return respond(ev.HookEventName, findings, echo, advice)
+		notes.merge(findingNotes(findings))
+		queueNotes(ev.SessionID, notes.Queued)
+		return respond(ev.HookEventName, findings, systemNotesText(notes.System, echo), advice)
 	}
 	// Gate before Rewrite: a gate can approve or deny outright, and running it
 	// only after RunChecks means a Check deny short-circuits before an interactive
 	// gate ever opens.
 	if d := RunGates(ev); d != nil {
-		queueNotes(ev.SessionID, append(decisionNotes(d, ev), notes...))
-		return respondDecision(ev.HookEventName, d, echo, advice)
+		notes.add(d.Rule, d.UserNotes...)
+		queueNotes(ev.SessionID, notes.Queued)
+		return respondDecision(ev.HookEventName, d, systemNotesText(notes.System, echo), advice)
 	}
 	// Rewrites are event-scoped by the registry: PreToolUse transforms the
 	// input, PostToolUse the result Claude is about to read.
 	if m := RunRewrites(ev); m != nil {
-		queueNotes(ev.SessionID, append(mutationNotes(m, ev), notes...))
-		return respondRewrite(ev.HookEventName, m, echo, advice)
+		notes.add(m.Rule, m.UserNotes...)
+		queueNotes(ev.SessionID, notes.Queued)
+		return respondRewrite(ev.HookEventName, m, systemNotesText(notes.System, echo), advice)
 	}
-	queueNotes(ev.SessionID, notes)
-	if echo != "" || advice != "" {
-		return respondPassive(ev.HookEventName, echo, advice)
+	queueNotes(ev.SessionID, notes.Queued)
+	if echo != "" || advice != "" || len(notes.System) > 0 {
+		return respondPassive(ev.HookEventName, systemNotesText(notes.System, echo), advice)
 	}
 	return "", nil
 }

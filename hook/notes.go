@@ -9,6 +9,17 @@ import (
 	"strings"
 )
 
+// UserNote is one screen line a rule attaches to a result. The zero value
+// shows nothing.
+type UserNote struct {
+	// System pins the note to the event's own envelope via systemMessage:
+	// visible even under verbose, framed by the harness's "<Event> says:".
+	// Off, notes queue and paint atop the session's next streamed message.
+	System bool `json:"system,omitempty"`
+	// Note is the line itself; empty means no note.
+	Note string `json:"note,omitempty"`
+}
+
 // notePrefix marks every rule note on screen, so hook output is never
 // mistaken for the assistant's own text.
 const notePrefix = "[ollie-hooks]"
@@ -55,78 +66,80 @@ func flushNotes(sessionID string) []string {
 	return p.Lines
 }
 
-// findingNotes collects the UserNotes of blocking findings, grouped per rule
-// in first-seen order.
-func findingNotes(findings []Finding, ev *Event) []string {
-	var order []string
-	byRule := map[string][]Finding{}
-	for _, f := range findings {
-		if _, seen := byRule[f.Rule]; !seen {
-			order = append(order, f.Rule)
-		}
-		byRule[f.Rule] = append(byRule[f.Rule], f)
-	}
-	var lines []string
-	for _, rule := range order {
-		lines = append(lines, ruleNoteLines(rule, byRule[rule], ev)...)
-	}
-	return lines
+// noteLines is one event's screen lines, split by destination.
+type noteLines struct {
+	Queued []string // paint atop the next streamed message
+	System []string // pinned to this event's envelope
 }
 
-// ruleNoteLines is one rule's screen lines: its findings' distinct UserNotes,
-// nothing synthesized. Advisory and blocking findings share it, so a severity
-// downgrade never costs the user the trail.
-func ruleNoteLines(rule string, fired []Finding, _ *Event) []string {
-	if !RuleAnnounce(rule) {
-		return nil
-	}
-	var lines []string
-	for _, n := range userNotes(fired) {
-		lines = append(lines, NoteLine(rule, n))
-	}
-	return lines
-}
-
-// userNotes collects a rule's distinct non-empty UserNotes, keeping order.
-func userNotes(findings []Finding) []string {
-	var out []string
-	for _, f := range findings {
-		n := strings.TrimSpace(f.UserNote)
-		if n == "" || slices.Contains(out, n) {
+// add formats a rule's notes into their streams, deduplicating within the
+// event. The author's System flag places a note; the user's [rules.<id>]
+// config outranks it: announce mutes, notes = "system"/"display" relocates.
+func (l *noteLines) add(rule string, notes ...UserNote) {
+	for _, n := range notes {
+		text := strings.TrimSpace(n.Note)
+		if text == "" || !RuleAnnounce(rule) {
 			continue
 		}
-		out = append(out, n)
+		system := n.System
+		if s, forced := RuleNotesPlacement(rule); forced {
+			system = s
+		}
+		line := NoteLine(rule, text)
+		dst := &l.Queued
+		if system {
+			dst = &l.System
+		}
+		if !slices.Contains(*dst, line) {
+			*dst = append(*dst, line)
+		}
 	}
-	return out
+}
+
+// merge folds another split into this one, keeping order and dedup.
+func (l *noteLines) merge(other noteLines) {
+	for _, line := range other.Queued {
+		if !slices.Contains(l.Queued, line) {
+			l.Queued = append(l.Queued, line)
+		}
+	}
+	for _, line := range other.System {
+		if !slices.Contains(l.System, line) {
+			l.System = append(l.System, line)
+		}
+	}
+}
+
+// findingNotes collects the UserNotes of findings, grouped per rule in
+// first-seen order. Advisory and blocking findings share it, so a severity
+// downgrade never costs the user the trail.
+func findingNotes(findings []Finding) noteLines {
+	var lines noteLines
+	for _, f := range findings {
+		lines.add(f.Rule, f.UserNotes...)
+	}
+	return lines
 }
 
 // adviceNotes collects the UserNotes advise rules attached to their advice.
-func adviceNotes(advice []Advice) []string {
-	var lines []string
+func adviceNotes(advice []Advice) noteLines {
+	var lines noteLines
 	for _, a := range advice {
-		n := strings.TrimSpace(a.UserNote)
-		if n == "" || !RuleAnnounce(a.Rule) {
-			continue
-		}
-		lines = append(lines, NoteLine(a.Rule, n))
+		lines.add(a.Rule, a.UserNotes...)
 	}
 	return lines
 }
 
-// decisionNotes is a gate's screen line, shown only when the author set one.
-func decisionNotes(d *Decision, _ *Event) []string {
-	n := strings.TrimSpace(d.UserNote)
-	if n == "" || !RuleAnnounce(d.Rule) {
-		return nil
+// systemNotesText leads the envelope's systemMessage with the notes, after a
+// newline so the harness's "<Event> says:" framing sits on its own line above
+// them (respondDecide's ↓ guard keeps the platform from dropping it).
+func systemNotesText(system []string, echo string) string {
+	if len(system) == 0 {
+		return echo
 	}
-	return []string{NoteLine(d.Rule, n)}
-}
-
-// mutationNotes is a rewrite's screen line, shown only when the author set one.
-func mutationNotes(m *Mutation, _ *Event) []string {
-	n := strings.TrimSpace(m.UserNote)
-	if n == "" || !RuleAnnounce(m.Rule) {
-		return nil
+	block := "\n" + strings.Join(system, "\n")
+	if echo == "" {
+		return block
 	}
-	return []string{NoteLine(m.Rule, n)}
+	return block + "\n" + echo
 }

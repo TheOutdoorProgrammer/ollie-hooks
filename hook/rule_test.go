@@ -22,8 +22,9 @@ func TestExpandFindings(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("got %d rows, want %d: %+v", len(got), len(want), got)
 	}
+	// Finding carries a slice now, so compare the fields rows actually use.
 	for i := range want {
-		if got[i] != want[i] {
+		if got[i].Rule != want[i].Rule || got[i].Message != want[i].Message {
 			t.Errorf("row %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
