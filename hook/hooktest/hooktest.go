@@ -231,6 +231,7 @@ func AssertConfigDocumented(t *testing.T) {
 		var universal struct {
 			Enabled  *bool   `toml:"enabled"`
 			Severity *string `toml:"severity"`
+			Announce *bool   `toml:"announce"`
 			Timeout  *int    `toml:"timeout"`
 		}
 		if err := md.PrimitiveDecode(section, &universal); err != nil {
