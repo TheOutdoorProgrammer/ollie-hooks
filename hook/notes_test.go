@@ -56,6 +56,24 @@ func TestUserNoteQueuesForTheNextMessage(t *testing.T) {
 	}
 }
 
+func TestCodexPinsQueuedNotesToTheCurrentEvent(t *testing.T) {
+	writeUserConfig(t, "")
+	withOnlyRule(t, blockingRule("lint",
+		Finding{Message: "a", UserNotes: []UserNote{{Note: "told the agent to fix one issue"}}}))
+	ev := noteEvent()
+	ev.Model = "gpt-5"
+	out, err := Decide(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"systemMessage":"↓\n[ollie-hooks] lint: told the agent to fix one issue"`) {
+		t.Errorf("Codex must pin a note it cannot stream later: %s", out)
+	}
+	if shown := flush(t, "s1", "next message text"); shown != "" {
+		t.Errorf("a pinned Codex note must not remain queued: %s", shown)
+	}
+}
+
 func TestNoUserNoteMeansNoScreenLine(t *testing.T) {
 	writeUserConfig(t, "")
 	withOnlyRule(t, blockingRule("lint", Finding{Message: "a"}, Finding{Message: "b"}))

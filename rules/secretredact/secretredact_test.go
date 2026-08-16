@@ -89,6 +89,24 @@ func TestRedactsStderrToo(t *testing.T) {
 	}
 }
 
+func TestRedactsCodexExecOutput(t *testing.T) {
+	requireScanner(t)
+	hooktest.Config(t, RuleID, "enabled = true")
+	resp, err := json.Marshal(map[string]any{"output": "token=" + betterleakstest.FakePAT(), "exit_code": 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := &hook.Event{HookEventName: hook.PostToolUse, ToolName: "exec_command", ToolResponse: resp}
+	m := redactToolOutput(context.Background(), ev)
+	if m == nil {
+		t.Fatal("Codex exec output must use the Bash compatibility alias")
+	}
+	out, _ := m.UpdatedOutput.(map[string]any)
+	if got, _ := out["output"].(string); strings.Contains(got, betterleakstest.FakePAT()) {
+		t.Errorf("secret survived Codex output: %q", got)
+	}
+}
+
 // The note is how the model learns a value was removed rather than absent.
 func TestNoteNamesTheKind(t *testing.T) {
 	requireScanner(t)

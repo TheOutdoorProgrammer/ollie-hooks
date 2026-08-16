@@ -32,7 +32,7 @@ Give each its own `[custom_rules.<id>]` with the same `startup_cmd`, and ollie-h
 
 ## The wire protocol
 
-**Request** (stdin) is the event exactly as Claude Code sent it, plus which of this endpoint's rules to run:
+**Request** (stdin) is the event exactly as Claude Code or Codex sent it, plus which of this endpoint's rules to run:
 
 ```json
 {

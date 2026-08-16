@@ -1,6 +1,6 @@
 # ollie-hooks
 
-A rule engine for Claude Code hooks: one hook that composes many rules with deterministic precedence.
+A rule engine for Claude Code and Codex hooks: one hook that composes many rules with deterministic precedence.
 See [README.md](README.md) for what it is, and [CUSTOM_RULES.md](CUSTOM_RULES.md) for writing an out-of-process rule.
 
 ## Build and test
@@ -17,7 +17,7 @@ If a rule's config or description changes, run `make docs` and commit the result
 
 - `hook/` is the public API: everything a rule author can import.
 - `rules/<name>/` is one built-in rule each, with `register.go`, `config.go`, and the logic beside them.
-- `hook/hooktest/` has fixtures for testing a rule without a running Claude Code.
+- `hook/hooktest/` has fixtures for testing a rule without a running hook host.
 - `cmd/ollie-hooks/` is the CLI entrypoint.
 - `adr/` holds the decisions worth not re-litigating.
 

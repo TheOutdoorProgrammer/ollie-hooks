@@ -66,6 +66,19 @@ func TestResolvesRelativePaths(t *testing.T) {
 	hooktest.AssertFinding(t, checkNoCodegen(context.Background(), ev), "does not accept AI-authored")
 }
 
+func TestBlocksCodexPatchWhenAnyFileIsProtected(t *testing.T) {
+	hooktest.Config(t, RuleID, protectedCfg)
+	ev := writeEvent(t, "apply_patch", "command", `*** Begin Patch
+*** Update File: /src/github.com/example/open/main.go
+@@
+-old
++new
+*** Add File: /src/github.com/example/protected/new.go
++package protected
+*** End Patch`)
+	hooktest.AssertFinding(t, checkNoCodegen(context.Background(), ev), "does not accept AI-authored")
+}
+
 func TestDisabledByDefault(t *testing.T) {
 	hooktest.NoConfig(t)
 	hooktest.AssertClean(t, checkNoCodegen(context.Background(),

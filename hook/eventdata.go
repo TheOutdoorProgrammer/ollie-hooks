@@ -146,11 +146,16 @@ func (e *Event) PermissionDenied() (PermissionDeniedData, bool) {
 func (e *Event) Command() (string, bool) {
 	var in struct {
 		Command string `json:"command"`
+		Cmd     string `json:"cmd"`
 	}
-	if err := json.Unmarshal(e.ToolInput, &in); err != nil || in.Command == "" {
+	if err := json.Unmarshal(e.ToolInput, &in); err != nil {
 		return "", false
 	}
-	return in.Command, true
+	command := in.Command
+	if command == "" {
+		command = in.Cmd
+	}
+	return command, command != ""
 }
 
 // BashResult is a Bash tool's output. On PostToolUseFailure there is no
@@ -167,11 +172,15 @@ func (e *Event) BashResult() (string, bool) {
 	var resp struct {
 		Stdout string `json:"stdout"`
 		Stderr string `json:"stderr"`
+		Output string `json:"output"`
 	}
 	if err := json.Unmarshal(e.ToolResponse, &resp); err != nil {
 		return "", false
 	}
-	out := resp.Stdout
+	out := resp.Output
+	if out == "" {
+		out = resp.Stdout
+	}
 	if resp.Stderr != "" {
 		if out != "" {
 			out += "\n"

@@ -1,10 +1,13 @@
 package hook
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -16,6 +19,22 @@ func withRules(t *testing.T, rules ...Rule) {
 	registry = nil
 	for _, r := range rules {
 		Register(r)
+	}
+}
+
+func writeCodexConfig(t *testing.T, hooksJSON, configTOML string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	if hooksJSON != "" {
+		if err := os.WriteFile(filepath.Join(dir, "hooks.json"), []byte(hooksJSON), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if configTOML != "" {
+		if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(configTOML), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -119,14 +138,85 @@ func TestWiringMissingSettingsReportsEverything(t *testing.T) {
 	}
 }
 
+func TestCodexWiringSkipsUnsupportedEvents(t *testing.T) {
+	withRules(t,
+		checkRule("post", PostToolUse),
+		Rule{ID: "display", Events: []EventName{MessageDisplay},
+			Display: func(context.Context, *Event) *DisplayContent { return nil }},
+	)
+	writeCodexConfig(t, `{"hooks":{"PostToolUse":[{"hooks":[{"command":"/x/ollie-hooks"}]}]}}`, "")
+
+	d := CheckWiring(HostCodex)
+	if !d.Clean() {
+		t.Errorf("supported event is wired, got missing %v", d.Missing)
+	}
+	if !slices.Contains(d.Unsupported, MessageDisplay) {
+		t.Errorf("MessageDisplay must be reported as unsupported: %v", d.Unsupported)
+	}
+}
+
+func TestCodexInlineTOMLWiringIsRecognized(t *testing.T) {
+	withRules(t, checkRule("pre", PreToolUse))
+	writeCodexConfig(t, "", `
+[[hooks.PreToolUse]]
+matcher = "*"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "/x/ollie-hooks"
+`)
+
+	if d := CheckWiring(HostCodex); !d.Clean() {
+		t.Errorf("inline Codex wiring not recognized: %v", d.Missing)
+	}
+}
+
+func TestCodexWiringOutputIsCompleteJSON(t *testing.T) {
+	withRules(t,
+		checkRule("pre", PreToolUse),
+		Rule{ID: "display", Events: []EventName{MessageDisplay},
+			Display: func(context.Context, *Event) *DisplayContent { return nil }},
+	)
+	var out bytes.Buffer
+	WriteWiring(&out, HostCodex)
+	var config struct {
+		Hooks map[EventName]json.RawMessage `json:"hooks"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &config); err != nil {
+		t.Fatalf("Codex wiring is not JSON: %v\n%s", err, out.String())
+	}
+	if _, ok := config.Hooks[PreToolUse]; !ok {
+		t.Error("PreToolUse missing from Codex wiring")
+	}
+	if _, ok := config.Hooks[MessageDisplay]; ok {
+		t.Error("unsupported MessageDisplay must not be wired into Codex")
+	}
+	if !strings.Contains(out.String(), "hook codex") {
+		t.Errorf("Codex wiring must select its host explicitly:\n%s", out.String())
+	}
+}
+
+func TestCodexWiringOmitsGuidanceForUnsupportedRule(t *testing.T) {
+	withRules(t, Rule{
+		ID: "display", Events: []EventName{MessageDisplay},
+		Display:  func(context.Context, *Event) *DisplayContent { return nil },
+		Guidance: func() string { return "display guidance" },
+	})
+	var out bytes.Buffer
+	WriteWiring(&out, HostCodex)
+	if strings.Contains(out.String(), string(SessionStart)) {
+		t.Errorf("unsupported guidance must not create dead SessionStart wiring:\n%s", out.String())
+	}
+}
+
 // The command may carry arguments and a full path, so matching is by basename.
 func TestInvokesOllieHooks(t *testing.T) {
 	cases := map[string]bool{
-		"/Users/j/bin/ollie-hooks":       true,
-		"ollie-hooks":                    true,
-		"/x/ollie-hooks hook claude":     true,
-		"/x/ollie-hooks-helper":          false,
-		"'/Library/Muxy/muxy-hook.sh' x": false,
+		"/Users/j/bin/ollie-hooks":        true,
+		"ollie-hooks":                     true,
+		"/x/ollie-hooks hook claude":      true,
+		`"/Users/j/My Tools/ollie-hooks"`: true,
+		"/x/ollie-hooks-helper":           false,
+		"'/Library/Muxy/muxy-hook.sh' x":  false,
 	}
 	for cmd, want := range cases {
 		if got := invokesOllieHooks(cmd); got != want {

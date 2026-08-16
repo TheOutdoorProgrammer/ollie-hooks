@@ -17,17 +17,18 @@ func checkNoCodegen(ctx context.Context, ev *hook.Event) []hook.Finding {
 		return nil
 	}
 
-	f, ok := ev.EditedFile()
-	if !ok {
+	files := ev.EditedFiles()
+	if len(files) == 0 {
 		return nil
 	}
-	target := normalize(f.Path)
-
-	for _, p := range cfg.Paths {
-		if p.Match == "" || !strings.Contains(target, normalize(p.Match)) {
-			continue
+	for _, f := range files {
+		target := normalize(f.Path)
+		for _, p := range cfg.Paths {
+			if p.Match == "" || !strings.Contains(target, normalize(p.Match)) {
+				continue
+			}
+			return []hook.Finding{{Message: guidance(p)}}
 		}
-		return []hook.Finding{{Message: guidance(p)}}
 	}
 	return nil
 }

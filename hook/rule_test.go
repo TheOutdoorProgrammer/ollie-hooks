@@ -290,6 +290,20 @@ func TestRunGuidance(t *testing.T) {
 		}
 	})
 
+	t.Run("filters guidance for events the host cannot deliver", func(t *testing.T) {
+		sandbox(t, []Rule{
+			{ID: "display-only", Events: []EventName{MessageDisplay}, EnabledByDefault: true,
+				Display: display, Guidance: func() string { return "display guidance" }},
+			{ID: "tool", Events: []EventName{PreToolUse}, EnabledByDefault: true,
+				Check:    func(context.Context, *Event) []Finding { return nil },
+				Guidance: func() string { return "tool guidance" }},
+		})
+		got := RunGuidance(HostCodex)
+		if len(got) != 1 || got[0].Rule != "tool" {
+			t.Fatalf("Codex guidance must exclude rules it cannot run, got %+v", got)
+		}
+	})
+
 	t.Run("a disabled rule stays silent", func(t *testing.T) {
 		sandbox(t, []Rule{
 			{ID: "g-off", Events: []EventName{MessageDisplay}, EnabledByDefault: false,
@@ -334,5 +348,17 @@ func TestRunWithTimeout(t *testing.T) {
 	done := runWithTimeout(1, func(context.Context) { time.Sleep(2 * time.Second) })
 	if done {
 		t.Error("overrunning fn should report not-done (fail-open)")
+	}
+}
+
+func TestApplyPatchMatchesClaudeEditToolAliases(t *testing.T) {
+	for _, tool := range []string{"Write", "Edit", "MultiEdit"} {
+		r := Rule{Tools: []string{tool}}
+		if !r.appliesTo("apply_patch") {
+			t.Errorf("apply_patch must match %s", tool)
+		}
+	}
+	if (Rule{Tools: []string{"Read"}}).appliesTo("apply_patch") {
+		t.Error("apply_patch must not match unrelated tools")
 	}
 }

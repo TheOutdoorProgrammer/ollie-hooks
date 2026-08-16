@@ -11,10 +11,10 @@ const RuleID = "bash-output"
 func Register() {
 	hook.Register(hook.Rule{
 		ID:          RuleID,
-		Description: "Print long Bash output in full instead of making you hit ctrl+o",
-		Doc: "Claude Code hides long Bash output behind ctrl+o. This prints the whole " +
-			"thing on screen instead.\n" +
-			"It only changes what you see. The transcript and Claude's own context keep " +
+		Description: "Print long shell-command output in full on screen",
+		Doc: "Claude Code hides long Bash output behind ctrl+o, while Codex can render " +
+			"a hook's explicit screen note. This prints the whole result on screen.\n" +
+			"It only changes what you see. The transcript and the model's own context keep " +
 			"the original either way, so nothing here can lose output.\n" +
 			"A failed command gets its own colour, which is usually the one you were " +
 			"scrolling for.",

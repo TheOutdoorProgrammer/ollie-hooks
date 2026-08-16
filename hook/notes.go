@@ -72,6 +72,20 @@ type noteLines struct {
 	System []string // pinned to this event's envelope
 }
 
+// adaptToHost pins queued notes when the host has no streamed-display event.
+// Otherwise those notes would wait forever in state the host can never drain.
+func (l *noteLines) adaptToHost(host Host) {
+	if host != HostCodex {
+		return
+	}
+	for _, line := range l.Queued {
+		if !slices.Contains(l.System, line) {
+			l.System = append(l.System, line)
+		}
+	}
+	l.Queued = nil
+}
+
 // add formats a rule's notes into their streams, deduplicating within the
 // event. The author's System flag places a note; the user's [rules.<id>]
 // config outranks it: announce mutes, notes = "system"/"display" relocates.

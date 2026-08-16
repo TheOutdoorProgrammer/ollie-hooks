@@ -7,14 +7,14 @@
 # actually want to change.
 
 # ────────────────────────────────────────────────────────────────────────
-# no-codegen — Stop Claude writing to directories you have marked off-limits
+# no-codegen — Stop the agent writing to directories you have marked off-limits
 # Out of the box this protects nothing. Which projects refuse AI-authored code
 # is your call, and any list shipped here would be a guess about someone
 # else's licence.
 # Matching is a plain substring against the full path. Blunt on purpose, but
 # worth knowing: `match = "opentofu"` also blocks a directory called
 # `not-opentofu-notes`.
-# Write a real `reason`. It is what Claude gets told, and "you may not edit
+# Write a real `reason`. It is what the agent gets told, and "you may not edit
 # this" helps nobody.
 #
 # [rules.no-codegen]
@@ -50,12 +50,12 @@
 # redact             = 100                  # how much of a matched secret to hide, as a percent
 
 # ────────────────────────────────────────────────────────────────────────
-# secret-redact — Strip credentials out of tool output before Claude ever sees them
+# secret-redact — Strip credentials out of tool output before the model sees them
 # The other half of `secret-scan`. That one watches what you type; this one
 # watches what your tools hand back. `cat .env`, `env`, a curl response with a
 # bearer token in it.
-# Once a secret is in Claude's context it is in the transcript for good, and
-# nothing downstream gets it back.
+# Once a secret is in the model's context it is in the transcript for good,
+# and nothing downstream gets it back.
 # It matches the literal value rather than the column offsets the scanner
 # reports. Column arithmetic falls apart the moment output has multibyte
 # characters in it, and a half-redacted secret is worse than none because it
@@ -70,7 +70,7 @@
 # tools              = ["Bash"]             # tools whose output is scanned
 
 # ────────────────────────────────────────────────────────────────────────
-# lint — Run the right linter after an edit and tell Claude what it said
+# lint — Run the right linter after an edit and tell the agent what it said
 # There are ten or so linters here, picked by file type. That is why you get
 # to choose: turning this on should not mean installing a Swift toolchain
 # because one file in the repo is Swift.
@@ -79,7 +79,7 @@
 # quietly skipped.
 # For tools that lint a whole package at a time, like golangci-lint, findings
 # are trimmed down to the file you actually edited. Sibling-file noise never
-# reaches Claude.
+# reaches the agent.
 # It never blocks the edit. The edit has already happened by the time this
 # runs, so the output is context, not a verdict.
 # names you can put in linters: golangci-lint, hadolint, markdownlint-cli2,
@@ -114,11 +114,11 @@
 # agent_memo         = true                 # flag comments narrating the change itself (changed X to Y, Note:)
 
 # ────────────────────────────────────────────────────────────────────────
-# bash-output — Print long Bash output in full instead of making you hit ctrl+o
-# Claude Code hides long Bash output behind ctrl+o. This prints the whole
-# thing on screen instead.
-# It only changes what you see. The transcript and Claude's own context keep
-# the original either way, so nothing here can lose output.
+# bash-output — Print long shell-command output in full on screen
+# Claude Code hides long Bash output behind ctrl+o, while Codex can render a
+# hook's explicit screen note. This prints the whole result on screen.
+# It only changes what you see. The transcript and the model's own context
+# keep the original either way, so nothing here can lose output.
 # A failed command gets its own colour, which is usually the one you were
 # scrolling for.
 #

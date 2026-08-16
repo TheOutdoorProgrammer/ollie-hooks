@@ -1,7 +1,7 @@
 // Package hook is the ollie-hooks rule API: everything a rule author touches.
 // A rule declares the event and tools it applies to and exactly one behaviour
 // (Check, Rewrite, Gate, Display or Advise); the registry runs the matching ones
-// and Decide turns their output into the JSON envelope Claude Code expects.
+// and Decide turns their output into the JSON envelope the active host expects.
 //
 // Rules fail open by design — a rule that errors or overruns its timeout is
 // abandoned, never allowed to wedge a session.
@@ -61,7 +61,7 @@ func Decide(ev *Event) (string, error) {
 	// Advisory-severity checks join it — same text, downgraded by the user.
 	adv := append(checks.Advisories, RunAdvice(ev)...)
 	if ev.HookEventName == SessionStart {
-		adv = append(adv, RunGuidance()...)
+		adv = append(adv, RunGuidance(ev.Host())...)
 	}
 	advice := joinAdvice(adv)
 	// Notes split by the author's placement: System pins to this envelope's
@@ -71,14 +71,16 @@ func Decide(ev *Event) (string, error) {
 	notes.merge(adviceNotes(adv))
 	if len(findings) > 0 {
 		notes.merge(findingNotes(findings))
+		notes.adaptToHost(ev.Host())
 		queueNotes(ev.SessionID, notes.Queued)
-		return respond(ev.HookEventName, findings, systemNotesText(notes.System, echo), advice)
+		return respond(ev, findings, systemNotesText(notes.System, echo), advice)
 	}
 	// Gate before Rewrite: a gate can approve or deny outright, and running it
 	// only after RunChecks means a Check deny short-circuits before an interactive
 	// gate ever opens.
 	if d := RunGates(ev); d != nil {
 		notes.add(d.Rule, d.UserNotes...)
+		notes.adaptToHost(ev.Host())
 		queueNotes(ev.SessionID, notes.Queued)
 		return respondDecision(ev.HookEventName, d, systemNotesText(notes.System, echo), advice)
 	}
@@ -86,9 +88,11 @@ func Decide(ev *Event) (string, error) {
 	// input, PostToolUse the result Claude is about to read.
 	if m := RunRewrites(ev); m != nil {
 		notes.add(m.Rule, m.UserNotes...)
+		notes.adaptToHost(ev.Host())
 		queueNotes(ev.SessionID, notes.Queued)
-		return respondRewrite(ev.HookEventName, m, systemNotesText(notes.System, echo), advice)
+		return respondRewrite(ev, m, systemNotesText(notes.System, echo), advice)
 	}
+	notes.adaptToHost(ev.Host())
 	queueNotes(ev.SessionID, notes.Queued)
 	if echo != "" || advice != "" || len(notes.System) > 0 {
 		return respondPassive(ev.HookEventName, systemNotesText(notes.System, echo), advice)
@@ -96,10 +100,11 @@ func Decide(ev *Event) (string, error) {
 	return "", nil
 }
 
-// respond builds the block response for an event. The envelope is JSON —
-// all Claude Code reads from stdout — and the reason inside is the findings
+// respond builds the block response for an event. The envelope is JSON, which
+// is all the host reads from stdout, and the reason inside is the findings
 // rendered as a table for the model.
-func respond(event EventName, findings []Finding, echo, advice string) (string, error) {
+func respond(ev *Event, findings []Finding, echo, advice string) (string, error) {
+	event := ev.HookEventName
 	findings = expandFindings(findings, wrapWidth())
 	// renderFindings never errors, so the reason is always a rendered table.
 	_, reason, _ := fitFindings(findings, func(fs []Finding) (string, error) {
@@ -124,12 +129,15 @@ func respond(event EventName, findings []Finding, echo, advice string) (string, 
 			"reason":   reason,
 		}
 	case UserPromptSubmit:
-		// suppressOriginalPrompt keeps the blocked text out of the message shown
-		// back to the user: without it, refusing to send a secret reprints it.
 		envelope = map[string]any{
-			"decision":               "block",
-			"reason":                 reason,
-			"suppressOriginalPrompt": true,
+			"decision": "block",
+			"reason":   reason,
+		}
+		// Claude can hide the blocked prompt from its UI. Codex does not support
+		// this field, so emitting it there would turn a successful block into a
+		// failed hook run.
+		if ev.Host() == HostClaude {
+			envelope.(map[string]any)["suppressOriginalPrompt"] = true
 		}
 	case Stop, SubagentStop, PostToolBatch, ConfigChange, PreCompact,
 		UserPromptExpansion:
@@ -201,10 +209,11 @@ func joinAdvice(advice []Advice) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// respondRewrite builds the envelope that transforms a tool call. It carries no
-// permissionDecision — the rewrite is transparent, leaving the normal
-// permission flow to act on the new value.
-func respondRewrite(event EventName, m *Mutation, echo, advice string) (string, error) {
+// respondRewrite builds the envelope that transforms a tool call. Claude keeps
+// the rewrite transparent; Codex requires an explicit allow decision whenever
+// updatedInput is present.
+func respondRewrite(ev *Event, m *Mutation, echo, advice string) (string, error) {
+	event := ev.HookEventName
 	hso := map[string]any{"hookEventName": string(event)}
 	// Field applicability is per-event: PreToolUse rewrites input, PostToolUse
 	// rewrites output. Trace the wrong one rather than emit an envelope key the
@@ -213,12 +222,43 @@ func respondRewrite(event EventName, m *Mutation, echo, advice string) (string, 
 	case PreToolUse:
 		if m.UpdatedInput != nil {
 			hso["updatedInput"] = m.UpdatedInput
+			if ev.Host() == HostCodex {
+				hso["permissionDecision"] = "allow"
+			}
 		}
 		if m.UpdatedOutput != nil {
 			tracef("rule %s set UpdatedOutput on %s; only UpdatedInput applies, ignored", m.Rule, event)
 		}
 	case PostToolUse:
 		if m.UpdatedOutput != nil {
+			if ev.Host() == HostCodex {
+				// Codex cannot rewrite a completed tool result. Withhold the whole
+				// result so a secret never reaches the model, then explain why.
+				note := NormalizeProse(m.Note)
+				if note != "" {
+					advice = strings.TrimSpace(advice + "\n\n[" + m.Rule + "] " + note)
+				}
+				stopReason := "ollie-hooks withheld an unsafe tool result"
+				if note != "" {
+					stopReason += ": " + note
+				}
+				envelope := map[string]any{
+					"continue":   false,
+					"stopReason": stopReason,
+				}
+				if advice != "" {
+					hso["additionalContext"] = advice
+					envelope["hookSpecificOutput"] = hso
+				}
+				if echo != "" {
+					envelope["systemMessage"] = systemMessageText(echo)
+				}
+				raw, err := json.Marshal(envelope)
+				if err != nil {
+					return "", fmt.Errorf("encoding Codex rewrite fallback: %w", err)
+				}
+				return string(raw), nil
+			}
 			hso["updatedToolOutput"] = m.UpdatedOutput
 		}
 		if m.UpdatedInput != nil {

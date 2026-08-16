@@ -93,6 +93,20 @@ func TestCheckProseWrapMultiEdit(t *testing.T) {
 	}
 }
 
+func TestCheckProseWrapReadsCodexApplyPatch(t *testing.T) {
+	hooktest.NoConfig(t)
+	ev := hooktest.PostToolUse(t, "apply_patch", map[string]any{"command": `*** Begin Patch
+*** Update File: notes.md
+@@
+-Old sentence.
++This is a sentence that someone
++wrapped by hand.
+*** End Patch`}, map[string]any{})
+	if got := checkProseWrap(context.Background(), ev); len(got) == 0 {
+		t.Fatal("want a finding from Codex apply_patch")
+	}
+}
+
 func TestCheckProseWrapConfig(t *testing.T) {
 	write := func(t *testing.T, body string) {
 		t.Helper()

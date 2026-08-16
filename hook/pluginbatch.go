@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// PluginRequest is what a plugin reads on stdin: the event exactly as Claude
-// Code sent it, plus which of this plugin's rules are being asked. Rules is how
+// PluginRequest is what a plugin reads on stdin: the event exactly as the host
+// sent it, plus which of this plugin's rules are being asked. Rules is how
 // one binary serves several roles in a single call rather than one spawn each.
 type PluginRequest struct {
 	Event json.RawMessage `json:"event"`

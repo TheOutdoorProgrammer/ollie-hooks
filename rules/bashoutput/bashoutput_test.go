@@ -21,6 +21,18 @@ func bashResultEvent(stdout, stderr string) *hook.Event {
 	}
 }
 
+func codexBashResultEvent(output string, exitCode int) *hook.Event {
+	resp, _ := json.Marshal(map[string]any{"output": output, "exit_code": exitCode})
+	in, _ := json.Marshal(map[string]any{"command": "seq 1 20"})
+	return &hook.Event{
+		HookEventName: "PostToolUse",
+		Model:         "gpt-5",
+		ToolName:      "exec_command",
+		ToolInput:     in,
+		ToolResponse:  resp,
+	}
+}
+
 func longOutput(n int) string {
 	lines := make([]string, n)
 	for i := range lines {
@@ -56,6 +68,16 @@ func TestBashOutputIncludesStderr(t *testing.T) {
 	dc := displayBashOutput(context.Background(), bashResultEvent(longOutput(6), "a warning"))
 	if dc == nil || !strings.Contains(dc.Text, "a warning") {
 		t.Errorf("stderr must be echoed too, got %v", dc)
+	}
+}
+
+func TestBashOutputReadsCodexUnifiedExecResult(t *testing.T) {
+	dc := displayBashOutput(context.Background(), codexBashResultEvent(longOutput(8), 7))
+	if dc == nil || strings.Count(dc.Text, "line") != 8 {
+		t.Fatalf("Codex output was not echoed: %+v", dc)
+	}
+	if !strings.Contains(dc.Text, hook.TrueColor(defaultConfig().FailedColor)) {
+		t.Error("non-zero Codex exit must use the failed command colour")
 	}
 }
 
@@ -98,6 +120,9 @@ func TestBashCommandHeader(t *testing.T) {
 	}
 	if got := bashCommand([]byte(`{"command":"  ls -la  "}`)); got != "$ ls -la" {
 		t.Errorf("header should trim, got %q", got)
+	}
+	if got := bashCommand([]byte(`{"cmd":"pwd"}`)); got != "$ pwd" {
+		t.Errorf("Codex command should be read, got %q", got)
 	}
 }
 

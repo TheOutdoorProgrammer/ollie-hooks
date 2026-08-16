@@ -63,8 +63,8 @@ func (d Diagnosis) OK() bool {
 
 // Diagnose inspects the live setup: user config, wiring, binaries, effective
 // rule state, and project trust. It reads files but changes nothing.
-func Diagnose() Diagnosis {
-	d := Diagnosis{Wiring: CheckWiring()}
+func Diagnose(hosts ...Host) Diagnosis {
+	d := Diagnosis{Wiring: CheckWiring(hosts...)}
 	d.ConfigPath, d.ConfigExists, d.ConfigParses, d.ConfigError, d.StrayKeys, d.UnknownRules = diagnoseConfig()
 
 	for _, r := range registry {
@@ -161,8 +161,8 @@ func diagnoseConfig() (path string, exists, parses bool, errStr string, stray, u
 
 // WriteDoctor renders a diagnosis in scannable sections and reports whether it
 // is clean, so the CLI can exit non-zero when there is something to fix.
-func WriteDoctor(w io.Writer) bool {
-	d := Diagnose()
+func WriteDoctor(w io.Writer, hosts ...Host) bool {
+	d := Diagnose(hosts...)
 	p := func(format string, args ...any) { _, _ = fmt.Fprintf(w, format+"\n", args...) }
 
 	doctorConfigSection(p, d)
@@ -210,19 +210,31 @@ func doctorConfigSection(p func(string, ...any), d Diagnosis) {
 }
 
 func doctorWiringSection(p func(string, ...any), d Diagnosis) {
-	docSection(p, "Wiring")
+	docSection(p, "Wiring: "+string(d.Wiring.Host))
 	if !d.Wiring.SettingsFound {
-		p("  %s", Paint("✗ settings.json not found at "+d.Wiring.SettingsPath, DraculaRed))
+		p("  %s", Paint("✗ hook config not found at "+d.Wiring.SettingsPath, DraculaRed))
 	}
 	if d.Wiring.Clean() {
-		p("  %s", Paint("✓ every event with rules is wired", DraculaGreen))
+		p("  %s", Paint("✓ every supported event with rules is wired", DraculaGreen))
+		doctorUnsupportedEvents(p, d.Wiring.Unsupported)
 		return
 	}
 	p("  %s", Paint("✗ events with rules that are NOT wired:", DraculaRed))
 	for _, e := range d.Wiring.Missing {
 		p("    %s", Paint(string(e), DraculaOrange))
 	}
-	p("  Fix: run `ollie-hooks wiring` and append the entries to settings.json.")
+	p("  Fix: run `ollie-hooks wiring %s` and add the missing entries.", d.Wiring.Host)
+	doctorUnsupportedEvents(p, d.Wiring.Unsupported)
+}
+
+func doctorUnsupportedEvents(p func(string, ...any), events []EventName) {
+	if len(events) == 0 {
+		return
+	}
+	p("  unsupported by this host and skipped:")
+	for _, event := range events {
+		p("    %s", Paint(string(event), DraculaComment))
+	}
 }
 
 func doctorBinariesSection(p func(string, ...any), d Diagnosis) {

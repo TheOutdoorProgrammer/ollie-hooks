@@ -1,6 +1,4 @@
-// Command ollie-hooks is a Claude Code hook gate. Claude Code invokes it once
-// per hook event with the event JSON on stdin; it runs the registered rules and
-// prints the response envelope on stdout.
+// Command ollie-hooks is a hook gate for Claude Code and Codex.
 //
 // Fails open by design: any internal error logs to stderr and exits 0, so a bug
 // here can never wedge a session.
@@ -23,14 +21,15 @@ var (
 )
 
 func usage(w io.Writer) {
-	_, _ = fmt.Fprint(w, `ollie-hooks — a rule engine for Claude Code hooks.
+	_, _ = fmt.Fprint(w, `ollie-hooks — a rule engine for Claude Code and Codex hooks.
 
 Usage:
   ollie-hooks rules            What rules exist, and what your config does with them.
   ollie-hooks config example   A commented config covering every rule.
-  ollie-hooks wiring           The settings.json entries that wire this up.
-  ollie-hooks wiring --check   Diff the wiring against settings.json; fail on drift.
-  ollie-hooks doctor           Diagnose your setup; exit non-zero if anything is off.
+  ollie-hooks wiring [host]           Hook configuration for claude or codex.
+  ollie-hooks wiring [host] --check   Diff one host's wiring; fail on drift.
+  ollie-hooks doctor [host]           Diagnose one host; defaults to claude.
+  ollie-hooks hook <host>             Read one event from stdin for that host.
   ollie-hooks fire <Event>     Simulate an event; print its trace and envelope.
   ollie-hooks trust [dir]      Apply this repo's .ollie-hooks.toml config.
   ollie-hooks untrust [dir]    Stop applying this repo's project config.
@@ -39,7 +38,7 @@ Usage:
   ollie-hooks help             Print this.
 
 With no arguments it reads one hook event as JSON on stdin and writes the
-response envelope on stdout, which is how Claude Code invokes it.
+response envelope on stdout, which is how either host invokes it.
 
 Rules ship disabled. Enable them in:
   ~/.config/ollie-hooks/config.toml
@@ -64,23 +63,42 @@ func main() {
 		fmt.Fprintf(os.Stderr, "ollie-hooks: %v\n", err)
 	}
 
-	// Claude Code invokes this with no arguments, so anything here came from a
-	// person. An unrecognised word must not fall through to hook mode, which
-	// would block reading an event off a terminal that will never send one.
+	// Hook hosts invoke this with no arguments. Anything here came from a person.
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "wiring":
-			if len(os.Args) > 2 && os.Args[2] == "--check" {
-				if !hook.WriteWiringCheck(os.Stdout) {
+			host, check, ok := wiringArgs(os.Args[2:])
+			if !ok {
+				fmt.Fprintln(os.Stderr, "ollie-hooks: usage: ollie-hooks wiring [claude|codex] [--check]")
+				os.Exit(2)
+			}
+			if check {
+				if !hook.WriteWiringCheck(os.Stdout, host) {
 					os.Exit(1)
 				}
 				return
 			}
-			hook.PrintWiring()
+			hook.PrintWiring(host)
 		case "doctor":
-			if !hook.WriteDoctor(os.Stdout) {
+			host, ok := hostArg(os.Args[2:])
+			if !ok {
+				fmt.Fprintln(os.Stderr, "ollie-hooks: usage: ollie-hooks doctor [claude|codex]")
+				os.Exit(2)
+			}
+			if !hook.WriteDoctor(os.Stdout, host) {
 				os.Exit(1)
 			}
+		case "hook":
+			if len(os.Args) != 3 {
+				fmt.Fprintln(os.Stderr, "ollie-hooks: usage: ollie-hooks hook <claude|codex>")
+				os.Exit(2)
+			}
+			host, ok := hostArg(os.Args[2:])
+			if !ok {
+				fmt.Fprintln(os.Stderr, "ollie-hooks: usage: ollie-hooks hook <claude|codex>")
+				os.Exit(2)
+			}
+			runHook(host)
 		case "rules":
 			hook.WriteRuleList(os.Stdout)
 		case "fire":
@@ -110,12 +128,19 @@ func main() {
 		return
 	}
 
+	runHook("")
+}
+
+func runHook(host hook.Host) {
 	// DecodeEvent, not a plain Decode: it keeps the raw payload so per-event
 	// accessors can reach fields the flat struct does not carry.
 	ev, err := hook.DecodeEvent(os.Stdin)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ollie-hooks: decoding event: %v\n", err)
 		return
+	}
+	if host != "" {
+		ev.SetHost(host)
 	}
 
 	out, err := hook.Decide(ev)
@@ -126,6 +151,52 @@ func main() {
 	if out != "" {
 		fmt.Println(out)
 	}
+}
+
+func hostArg(args []string) (hook.Host, bool) {
+	if len(args) == 0 {
+		return hook.HostClaude, true
+	}
+	if len(args) != 1 {
+		return "", false
+	}
+	if args[0] == "claude" {
+		return hook.HostClaude, true
+	}
+	if args[0] == "codex" {
+		return hook.HostCodex, true
+	}
+	return "", false
+}
+
+func wiringArgs(args []string) (hook.Host, bool, bool) {
+	host := hook.HostClaude
+	check := false
+	hostSet := false
+	for _, arg := range args {
+		switch arg {
+		case "claude":
+			if hostSet {
+				return "", false, false
+			}
+			host = hook.HostClaude
+			hostSet = true
+		case "codex":
+			if hostSet {
+				return "", false, false
+			}
+			host = hook.HostCodex
+			hostSet = true
+		case "--check":
+			if check {
+				return "", false, false
+			}
+			check = true
+		default:
+			return "", false, false
+		}
+	}
+	return host, check, true
 }
 
 // trustCmd trusts or untrusts a project so its .ollie-hooks.toml is applied or

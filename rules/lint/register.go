@@ -11,7 +11,7 @@ const RuleID = "lint"
 func Register() {
 	hook.Register(hook.Rule{
 		ID:          RuleID,
-		Description: "Run the right linter after an edit and tell Claude what it said",
+		Description: "Run the right linter after an edit and tell the agent what it said",
 		Doc: "There are ten or so linters here, picked by file type. That is why you get " +
 			"to choose: turning this on should not mean installing a Swift toolchain " +
 			"because one file in the repo is Swift.\n" +
@@ -20,7 +20,7 @@ func Register() {
 			"quietly skipped.\n" +
 			"For tools that lint a whole package at a time, like golangci-lint, findings " +
 			"are trimmed down to the file you actually edited. Sibling-file noise never " +
-			"reaches Claude.\n" +
+			"reaches the agent.\n" +
 			"It never blocks the edit. The edit has already happened by the time this " +
 			"runs, so the output is context, not a verdict.\n" +
 			"\n" +

@@ -119,6 +119,10 @@ func TestCommandAccessor(t *testing.T) {
 	if got, ok := ev.Command(); !ok || got != "ls -la" {
 		t.Errorf("Command = %q ok=%v", got, ok)
 	}
+	ev.ToolInput = []byte(`{"cmd":"pwd"}`)
+	if got, ok := ev.Command(); !ok || got != "pwd" {
+		t.Errorf("Codex Command = %q ok=%v", got, ok)
+	}
 	for _, in := range []string{`{}`, `{"command":""}`, `not json`} {
 		if _, ok := (&Event{ToolInput: []byte(in)}).Command(); ok {
 			t.Errorf("%s should yield no command", in)
@@ -135,6 +139,10 @@ func TestBashResultReadsTheFailureField(t *testing.T) {
 	}
 	if got, ok := ok_.BashResult(); !ok || got != "out\nerr" {
 		t.Errorf("success = %q ok=%v", got, ok)
+	}
+	codex := &Event{HookEventName: PostToolUse, ToolResponse: []byte(`{"output":"codex output","exit_code":0}`)}
+	if got, ok := codex.BashResult(); !ok || got != "codex output" {
+		t.Errorf("Codex success = %q ok=%v", got, ok)
 	}
 
 	failed := &Event{HookEventName: PostToolUseFailure, Error: "Exit code 1\nboom"}

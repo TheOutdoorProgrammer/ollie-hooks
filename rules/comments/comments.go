@@ -15,20 +15,21 @@ import (
 // landed; findings tell the model to justify, slim, or remove.
 func checkComments(ctx context.Context, ev *hook.Event) []hook.Finding {
 	cfg := loadConfig()
-	edited, ok := ev.EditedFile()
-	if !ok {
-		return nil
-	}
-	syn, ok := syntaxByExt[strings.ToLower(edited.Ext())]
-	if !ok {
+	files := ev.EditedFiles()
+	if len(files) == 0 {
 		return nil
 	}
 
-	// A Write has no Before, so newComments falls through to scanning the whole
-	// file — which is correct: every comment in a new file is a touched one.
 	var touched []scannedComment
-	for _, edit := range edited.Edits {
-		touched = append(touched, newComments(edit.Before, edit.After, syn)...)
+	for _, edited := range files {
+		syn, ok := syntaxByExt[strings.ToLower(edited.Ext())]
+		if !ok {
+			continue
+		}
+		// A Write has no Before, so newComments scans the whole new file.
+		for _, edit := range edited.Edits {
+			touched = append(touched, newComments(edit.Before, edit.After, syn)...)
+		}
 	}
 
 	type flagged struct {

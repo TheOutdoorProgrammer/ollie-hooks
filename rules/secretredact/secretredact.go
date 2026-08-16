@@ -3,7 +3,6 @@ package secretredact
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"sort"
 	"strings"
 
@@ -20,7 +19,7 @@ var textFields = []string{"stdout", "stderr", "output", "content"}
 // good, and nothing downstream can take it back.
 func redactToolOutput(ctx context.Context, ev *hook.Event) *hook.Mutation {
 	cfg := loadConfig()
-	if !slices.Contains(cfg.Tools, ev.ToolName) || len(ev.ToolResponse) == 0 {
+	if !ev.ToolIs(cfg.Tools...) || len(ev.ToolResponse) == 0 {
 		return nil
 	}
 	var resp map[string]any

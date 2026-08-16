@@ -10,8 +10,10 @@ import (
 
 // bashResponse is the Bash tool's PostToolUse payload.
 type bashResponse struct {
-	Stdout string `json:"stdout"`
-	Stderr string `json:"stderr"`
+	Stdout   string `json:"stdout"`
+	Stderr   string `json:"stderr"`
+	Output   string `json:"output"`
+	ExitCode *int   `json:"exit_code"`
 }
 
 // displayBashOutput re-prints a Bash result in full as a systemMessage.
@@ -22,7 +24,7 @@ func displayBashOutput(ctx context.Context, ev *hook.Event) *hook.DisplayContent
 	// A failed command fires PostToolUseFailure instead, with no tool_response:
 	// `error` already holds the exit code plus the combined output.
 	body, headerColor := bashBody(ev), cfg.CommandColor
-	if ev.HookEventName == hook.PostToolUseFailure {
+	if bashFailed(ev) {
 		headerColor = cfg.FailedColor
 	}
 	if strings.TrimSpace(body) == "" {
@@ -50,6 +52,9 @@ func bashBody(ev *hook.Event) string {
 	if err := json.Unmarshal(ev.ToolResponse, &resp); err != nil {
 		return ""
 	}
+	if resp.Output != "" {
+		return strings.TrimRight(resp.Output, "\n")
+	}
 	body := strings.TrimRight(resp.Stdout, "\n")
 	if e := strings.TrimRight(resp.Stderr, "\n"); e != "" {
 		if body != "" {
@@ -60,14 +65,31 @@ func bashBody(ev *hook.Event) string {
 	return body
 }
 
+func bashFailed(ev *hook.Event) bool {
+	if ev.HookEventName == hook.PostToolUseFailure {
+		return true
+	}
+	var resp bashResponse
+	return json.Unmarshal(ev.ToolResponse, &resp) == nil &&
+		resp.ExitCode != nil && *resp.ExitCode != 0
+}
+
 // bashCommand renders the command that produced the output, so a screenful of
 // text is attributable. Empty when the payload carries no command.
 func bashCommand(toolInput json.RawMessage) string {
 	var in struct {
 		Command string `json:"command"`
+		Cmd     string `json:"cmd"`
 	}
-	if err := json.Unmarshal(toolInput, &in); err != nil || strings.TrimSpace(in.Command) == "" {
+	if err := json.Unmarshal(toolInput, &in); err != nil {
 		return ""
 	}
-	return "$ " + strings.TrimSpace(in.Command)
+	command := in.Command
+	if command == "" {
+		command = in.Cmd
+	}
+	if strings.TrimSpace(command) == "" {
+		return ""
+	}
+	return "$ " + strings.TrimSpace(command)
 }

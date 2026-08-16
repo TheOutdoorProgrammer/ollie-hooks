@@ -1,10 +1,10 @@
 # ollie-hooks
 
-A rule engine for [Claude Code](https://code.claude.com) hooks.
+A deterministic rule engine for [Claude Code](https://code.claude.com) and [Codex](https://learn.chatgpt.com/docs/hooks) hooks.
 
-Claude Code lets you run a hook on any of ~31 lifecycle events.
-What it does not give you is a way to run *several* rules over one event and have them agree.
-Every hook is an independent handler running in parallel, so when two of them want to change the same tool call, the winner is a race:
+Both hosts let you run commands on lifecycle events.
+What they do not give you is a way to run *several* rules over one event and have them agree.
+Claude Code runs independent handlers in parallel, so when two of them want to change the same tool call, the winner is a race:
 
 > When multiple `PreToolUse` hooks return `updatedInput`, the last one to finish takes effect.
 > Since hooks run in parallel, the order is non-deterministic.
@@ -27,15 +27,22 @@ curl -fsSL https://raw.githubusercontent.com/TheOutdoorProgrammer/ollie-hooks/ma
 go install github.com/TheOutdoorProgrammer/ollie-hooks/cmd/ollie-hooks@latest
 ```
 
-Then wire it up:
+Then wire it into the host you use:
 
 ```sh
-ollie-hooks wiring          # prints the settings.json entries to add
-ollie-hooks wiring --check  # diffs the wiring against settings.json, fails on drift
-ollie-hooks doctor          # diagnoses your whole setup, exits non-zero if anything is off
+ollie-hooks wiring claude          # prints the ~/.claude/settings.json entries to merge
+ollie-hooks wiring claude --check  # checks Claude wiring for drift
+ollie-hooks doctor claude          # diagnoses the Claude setup
+
+ollie-hooks wiring codex           # prints a complete ~/.codex/hooks.json
+ollie-hooks wiring codex --check   # checks Codex hooks.json and config.toml
+ollie-hooks doctor codex           # diagnoses the Codex setup
 ```
 
-`ollie-hooks doctor` is the one-shot health check: it strict-parses your config and names any key nothing reads (a misspelled `max_commet_lines` is silently ignored otherwise), flags unknown rule sections, diffs the wiring, reports enabled rules whose tools are missing, and prints the effective enabled/severity of every rule plus your trusted projects.
+The default host remains `claude`, so existing `ollie-hooks wiring` and `ollie-hooks doctor` commands keep working.
+For Codex, save or merge the generated JSON into `~/.codex/hooks.json`, start a new session, and use `/hooks` to review and trust the configuration.
+
+`ollie-hooks doctor <host>` is the one-shot health check: it strict-parses your config and names any key nothing reads (a misspelled `max_commet_lines` is silently ignored otherwise), flags unknown rule sections, diffs the selected host's wiring, reports enabled rules whose tools are missing, and prints the effective enabled/severity of every rule plus your trusted projects.
 It exits non-zero when it finds a problem, so it works in CI.
 
 Some rules shell out to other tools. `brew bundle --file=Brewfile` installs them, or install only what the rules you enable need. An enabled rule whose tool is missing tells you so rather than passing quietly.
@@ -71,15 +78,18 @@ These ship in the box. Every one is disabled until you enable it.
 <!-- ollie-hooks:rules -->
 | Rule | Event | Verb | Does |
 | --- | --- | --- | --- |
-| `no-codegen` | `PreToolUse` | Check | Stop Claude writing to directories you have marked off-limits |
+| `no-codegen` | `PreToolUse` | Check | Stop the agent writing to directories you have marked off-limits |
 | `secret-scan` | `UserPromptSubmit` | Check | Catch a credential in your prompt and stop it before it is sent |
-| `secret-redact` | `PostToolUse` | Rewrite | Strip credentials out of tool output before Claude ever sees them |
-| `lint` | `PostToolUse` | Advise | Run the right linter after an edit and tell Claude what it said |
+| `secret-redact` | `PostToolUse` | Rewrite | Strip credentials out of tool output before the model sees them |
+| `lint` | `PostToolUse` | Advise | Run the right linter after an edit and tell the agent what it said |
 | `comments` | `PostToolUse` | Check | Flag bloated or self-narrating comments your change touched |
-| `bash-output` | `PostToolUse`, `PostToolUseFailure` | Display | Print long Bash output in full instead of making you hit ctrl+o |
+| `bash-output` | `PostToolUse`, `PostToolUseFailure` | Display | Print long shell-command output in full on screen |
 | `mermaid-stream` | `MessageDisplay` | Display | Render mermaid fences as terminal ASCII, inline while text streams |
 | `prose-wrap` | `PostToolUse` | Check | Flag markdown your change hard-wrapped mid-sentence |
 <!-- /ollie-hooks:rules -->
+
+Codex maps its `apply_patch` tool to the `Write`, `Edit`, and `MultiEdit` matchers, including every file in a multi-file patch.
+The host differences that affect individual rules are listed in [Host compatibility](#host-compatibility).
 
 `ollie-hooks rules` prints the same list with what your own config is doing to each:
 
@@ -178,11 +188,13 @@ Enabled rules only, and it needs no extra registration.
 **Screen notes** are the author's call: attach `UserNotes` to a `Finding`, `Advice`, `Decision` or `Mutation` and the user sees each as one `[ollie-hooks] <rule>: ...` line.
 No note, no line: the framework formats and delivers, it never invents.
 Placement is per note.
-The default queues and paints atop the session's next streamed message (`displayContent`): unframed, but it needs `verbose` off and lands at the next message rather than at the call.
+On Claude, the default queues and paints atop the session's next streamed message (`displayContent`): unframed, but it needs `verbose` off and lands at the next message rather than at the call.
+Codex has no streamed-display event, so the same note is pinned to the current event's `systemMessage` instead.
 `System: true` pins the note to the event's own envelope via `systemMessage`: visible even under verbose, framed by the harness's `<Event> says:`, with the note dropped to its own line beneath it.
 The user outranks the author: `announce = false` under `[rules.<id>]` mutes a rule's notes, and `notes = "system"` or `notes = "display"` relocates them wholesale.
 
-`hook/` carries what a rule needs and rules should not re-solve: config loading, per-rule JSON state, guarded subprocess execution, ANSI colour, finding layout and wrapping, and `EditedFile()` for scoping a check to what a change actually introduced. `hook/hooktest` has event fixtures so a rule can be tested without a running Claude Code.
+`hook/` carries what a rule needs and rules should not re-solve: config loading, per-rule JSON state, guarded subprocess execution, ANSI colour, finding layout and wrapping, and `EditedFiles()` for scoping a check to everything a change introduced.
+`hook/hooktest` has event fixtures so a rule can be tested without a running hook host.
 
 Registration fails loudly. A misspelled event, or a verb the event cannot express, **panics at startup** rather than registering happily and firing never, which is the bug report with nothing to point at.
 
@@ -211,7 +223,7 @@ out = {"findings": [{"message": "curl is not allowed here."}]} if "curl" in cmd 
 print(json.dumps(out))
 ```
 
-The event is the JSON Claude Code sent, unchanged: the same shape you would read writing a hook by hand.
+The event is the JSON the host sent, unchanged: the same shape you would read writing a hook by hand.
 
 `startup_cmd` is not run through a shell, so there are no pipes, no redirects and no variable expansion.
 A leading `~` is expanded and quoted arguments hold together, which covers what people actually write.
@@ -259,13 +271,34 @@ There is one deliberate exception to failing open. A rule may set `FailClosedOnT
 
 - `mermaid-stream` needs `verbose` **off**. Verbose mode shows the original text, so the rule appears broken.
 - `mermaid-ascii` is `go install github.com/AlexanderGrooff/mermaid-ascii@latest`, it has no brew formula.
-- Hook output is capped at 10,000 characters by Claude Code; past that it is replaced by a file path. Findings are trimmed to fit and say how many were dropped.
+- Hook output is capped at 10,000 characters by Claude Code; past that it is replaced by a file path.
+Findings are trimmed to fit and say how many were dropped.
 
 ## Why it works this way
 
 The decisions worth arguing about are written down in [adr/](adr/): why this is one hook instead of many, why plugins speak JSON on stdio rather than gRPC, why rules fail open, and why the built-in rules are stuck with the same public API as everyone else's.
 
-## Compatibility
+## Host compatibility
+
+The shared rule engine normalizes the event and response differences at its boundary.
+Rules do not need a Codex-specific implementation.
+
+| Capability | Claude Code | Codex |
+| --- | --- | --- |
+| File edits | `Write`, `Edit`, `MultiEdit` | `apply_patch`, including multi-file patches |
+| Shell commands | `Bash` | `exec_command`, `unified_exec`, and `write_stdin` |
+| Pre-tool deny, allow, and input rewrite | Supported | Supported |
+| Post-tool advice and user notes | Supported | Supported |
+| Post-tool output rewrite | Supported | The unsafe result is withheld because Codex cannot replace completed tool output |
+| Failed command handling | `PostToolUseFailure` | Non-zero `exit_code` on `PostToolUse` |
+| Streamed display rewrite | `MessageDisplay` | Unavailable |
+
+`no-codegen`, `secret-scan`, `lint`, `comments`, `bash-output`, and `prose-wrap` work on both hosts.
+`secret-redact` preserves its security property on Codex by withholding the whole unsafe result instead of returning a partially supported rewrite envelope.
+`mermaid-stream` remains Claude-only because Codex exposes no equivalent to `MessageDisplay`.
+The Codex wiring and doctor output report that limitation explicitly instead of pretending the rule is active.
+
+## API compatibility
 
 `hook/` is importable, but it is **v0.x**: the public API is not stable yet.
 Until a `v1.0.0` tag, a minor release (`0.y.0`) may change or remove exported names in `hook/` without a deprecation cycle.

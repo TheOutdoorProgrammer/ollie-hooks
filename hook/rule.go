@@ -317,10 +317,14 @@ func RunAdvice(ev *Event) []Advice {
 // RunGuidance gathers session-start guidance from every enabled rule that
 // declares it. Guidance ignores Events on purpose: it describes the whole
 // session, so declaring it costs the rule author no registration.
-func RunGuidance() []Advice {
+func RunGuidance(hosts ...Host) []Advice {
+	host := selectedHost(hosts)
 	var out []Advice
 	for _, r := range registry {
 		if r.Guidance == nil || !RuleEnabled(r.ID, r.EnabledByDefault) {
+			continue
+		}
+		if !ruleSupportedByHost(r, host) {
 			continue
 		}
 		// A rule whose tool is missing does nothing all session, and guidance
@@ -337,6 +341,15 @@ func RunGuidance() []Advice {
 		}
 	}
 	return out
+}
+
+func ruleSupportedByHost(r Rule, host Host) bool {
+	for _, event := range r.Events {
+		if hostSupportsEvent(host, event) {
+			return true
+		}
+	}
+	return false
 }
 
 // CheckResults splits what a Check produced by how the user wants it treated:
@@ -538,5 +551,8 @@ func RunRewrites(ev *Event) *Mutation {
 }
 
 func (r Rule) appliesTo(tool string) bool {
-	return len(r.Tools) == 0 || slices.Contains(r.Tools, tool)
+	if len(r.Tools) == 0 {
+		return true
+	}
+	return (&Event{ToolName: tool}).ToolIs(r.Tools...)
 }

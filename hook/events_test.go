@@ -64,6 +64,18 @@ func TestEventTimeoutIsLongExceptWhereCapped(t *testing.T) {
 	}
 }
 
+func TestEventTimeoutHonorsHostCeilings(t *testing.T) {
+	if got := eventTimeoutFor(HostCodex, SessionEnd); got != 3 {
+		t.Errorf("Codex SessionEnd is capped at 3s, got %d", got)
+	}
+	if got := eventTimeoutFor(HostClaude, SessionEnd); got != 60 {
+		t.Errorf("Claude SessionEnd must retain its 60s cap, got %d", got)
+	}
+	if got := eventTimeoutFor(HostCodex, PreToolUse); got != wiringTimeout {
+		t.Errorf("uncapped Codex events should use the long budget, got %d", got)
+	}
+}
+
 func TestEventMatcher(t *testing.T) {
 	if got := eventMatcher("PreToolUse"); got != "*" {
 		t.Errorf("tool events take a wildcard matcher, got %q", got)

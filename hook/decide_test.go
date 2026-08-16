@@ -62,7 +62,7 @@ func TestPostToolUseEnvelopeIsSystemMessage(t *testing.T) {
 // A findings block and an echo are independent: the model reads the reason, the
 // user reads the systemMessage, and neither may suppress the other.
 func TestEchoSurvivesAlongsideFindings(t *testing.T) {
-	out, err := respond("PostToolUse", []Finding{{Rule: "lint", Message: "bad"}}, "echoed", "")
+	out, err := respond(&Event{HookEventName: PostToolUse}, []Finding{{Rule: "lint", Message: "bad"}}, "echoed", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestEchoSurvivesAlongsideFindings(t *testing.T) {
 // Advice is context, not a violation, so it must survive alongside a block:
 // the model reads the reason AND the context.
 func TestAdviceRidesAlongsideABlock(t *testing.T) {
-	out, err := respond("PostToolUse", []Finding{{Rule: "r", Message: "bad"}}, "", "[lint] a note")
+	out, err := respond(&Event{HookEventName: PostToolUse}, []Finding{{Rule: "r", Message: "bad"}}, "", "[lint] a note")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,12 +165,60 @@ func TestStopChecksActuallyRun(t *testing.T) {
 
 // Blocking a prompt must not reprint the prompt we refused to send.
 func TestBlockedPromptIsSuppressed(t *testing.T) {
-	out, err := respond("UserPromptSubmit", []Finding{{Rule: "r", Message: "nope"}}, "", "")
+	out, err := respond(&Event{HookEventName: UserPromptSubmit}, []Finding{{Rule: "r", Message: "nope"}}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, `"suppressOriginalPrompt":true`) {
 		t.Errorf("want suppressOriginalPrompt on a blocked prompt, got %q", out)
+	}
+}
+
+func TestBlockedCodexPromptOmitsUnsupportedSuppression(t *testing.T) {
+	ev := &Event{HookEventName: UserPromptSubmit, Model: "gpt-5"}
+	out, err := respond(ev, []Finding{{Rule: "r", Message: "nope"}}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "suppressOriginalPrompt") {
+		t.Errorf("Codex rejects Claude-only prompt suppression: %s", out)
+	}
+	if !strings.Contains(out, `"decision":"block"`) {
+		t.Errorf("Codex prompt must still be blocked: %s", out)
+	}
+}
+
+func TestCodexPreToolRewriteExplicitlyAllowsUpdatedInput(t *testing.T) {
+	ev := &Event{HookEventName: PreToolUse, Model: "gpt-5"}
+	out, err := respondRewrite(ev, &Mutation{UpdatedInput: map[string]any{"command": "safe"}}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"permissionDecision":"allow"`, `"updatedInput"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Codex rewrite missing %s: %s", want, out)
+		}
+	}
+}
+
+func TestCodexPostToolRewriteWithholdsUnsafeResult(t *testing.T) {
+	ev := &Event{HookEventName: PostToolUse, Model: "gpt-5"}
+	mutation := &Mutation{
+		Rule:          "secret-redact",
+		UpdatedOutput: map[string]any{"output": "redacted"},
+		Note:          "credentials were removed",
+	}
+	out, err := respondRewrite(ev, mutation, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"continue":false`, "withheld", "credentials were removed"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Codex fallback missing %q: %s", want, out)
+		}
+	}
+	if strings.Contains(out, "updatedToolOutput") {
+		t.Errorf("Codex does not support updatedToolOutput: %s", out)
 	}
 }
 

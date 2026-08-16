@@ -3,6 +3,7 @@ package hook
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -129,6 +130,59 @@ func TestEditedFileLeavesAnAbsolutePathAlone(t *testing.T) {
 	f, _ := ev.EditedFile()
 	if f.Path != abs {
 		t.Errorf("Path = %q, want %q", f.Path, abs)
+	}
+}
+
+func TestEditedFilesParsesCodexApplyPatch(t *testing.T) {
+	root := t.TempDir()
+	ev := editEvent(t, "apply_patch", map[string]any{"command": `*** Begin Patch
+*** Update File: docs/guide.md
+@@
+-Old sentence.
++A new sentence uses an em dash — badly.
+*** Add File: cmd/new.go
++package main
++
++// changed this to explain the implementation
++func main() {}
+*** Delete File: obsolete.txt
+*** End Patch`})
+	ev.CWD = root
+
+	files := ev.EditedFiles()
+	if len(files) != 3 {
+		t.Fatalf("want 3 files, got %d: %+v", len(files), files)
+	}
+	if files[0].Path != filepath.Join(root, "docs/guide.md") {
+		t.Errorf("update path = %q", files[0].Path)
+	}
+	if got := files[0].Edits[0]; got.Before != "Old sentence." || !strings.Contains(got.After, "em dash") {
+		t.Errorf("update edit = %+v", got)
+	}
+	if got := files[1].Edits[0].After; !strings.Contains(got, "package main\n\n// changed") {
+		t.Errorf("added file content = %q", got)
+	}
+	if files[2].Path != filepath.Join(root, "obsolete.txt") {
+		t.Errorf("delete path = %q", files[2].Path)
+	}
+}
+
+func TestEditedFilesTracksBothSidesOfCodexMove(t *testing.T) {
+	ev := editEvent(t, "apply_patch", map[string]any{"command": `*** Begin Patch
+*** Update File: old.go
+*** Move to: new.go
+@@
+-package old
++package newer
+*** End Patch`})
+	ev.CWD = "/repo"
+
+	files := ev.EditedFiles()
+	if len(files) != 2 || files[0].Path != "/repo/old.go" || files[1].Path != "/repo/new.go" {
+		t.Fatalf("move files = %+v", files)
+	}
+	if len(files[1].Edits) != 1 || files[1].Edits[0].After != "package newer" {
+		t.Errorf("move edit = %+v", files[1].Edits)
 	}
 }
 

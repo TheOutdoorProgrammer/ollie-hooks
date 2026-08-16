@@ -12,16 +12,21 @@ import (
 // PostToolUse — the edit already landed; the finding asks for a reflow.
 func checkProseWrap(ctx context.Context, ev *hook.Event) []hook.Finding {
 	cfg := loadConfig()
-	edited, ok := ev.EditedFile()
-	if !ok || !cfg.applies(edited.Path) {
+	files := ev.EditedFiles()
+	if len(files) == 0 {
 		return nil
 	}
 
 	var wraps, dashes []proseWrap
-	for _, text := range edited.Added() {
-		wraps = append(wraps, scanProseWraps(text, cfg.MaxReported)...)
-		if cfg.FlagEmDashes {
-			dashes = append(dashes, scanEmDashes(text, cfg.MaxReported)...)
+	for _, edited := range files {
+		if !cfg.applies(edited.Path) {
+			continue
+		}
+		for _, text := range edited.Added() {
+			wraps = append(wraps, scanProseWraps(text, cfg.MaxReported)...)
+			if cfg.FlagEmDashes {
+				dashes = append(dashes, scanEmDashes(text, cfg.MaxReported)...)
+			}
 		}
 	}
 	if len(wraps) == 0 && len(dashes) == 0 {

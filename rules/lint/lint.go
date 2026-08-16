@@ -86,10 +86,27 @@ var issueLine = regexp.MustCompile(`:\d+[: ]`)
 // edit already landed and this never blocks, so a block envelope would render
 // advisory output as a hook error. Fail-open at every step.
 func adviseLint(ctx context.Context, ev *hook.Event) *hook.Advice {
-	f, ok := ev.EditedFile()
-	if !ok {
+	files := ev.EditedFiles()
+	if len(files) == 0 {
 		return nil
 	}
+	var texts []string
+	var notes []hook.UserNote
+	for _, f := range files {
+		advice := adviseLintFile(ctx, f)
+		if advice == nil {
+			continue
+		}
+		texts = append(texts, advice.Text)
+		notes = append(notes, advice.UserNotes...)
+	}
+	if len(texts) == 0 {
+		return nil
+	}
+	return &hook.Advice{Text: strings.Join(texts, "\n\n"), UserNotes: notes}
+}
+
+func adviseLintFile(ctx context.Context, f hook.EditedFile) *hook.Advice {
 	path := filepath.Clean(f.Path)
 	spec, ok := linterFor(path)
 	if !ok {

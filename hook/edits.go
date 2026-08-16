@@ -40,6 +40,27 @@ func (f EditedFile) Ext() string {
 // or when the input carries no readable path — a shape we cannot read is not
 // something to guess at.
 func (e *Event) EditedFile() (EditedFile, bool) {
+	files := e.EditedFiles()
+	if len(files) == 0 {
+		return EditedFile{}, false
+	}
+	return files[0], true
+}
+
+// EditedFiles decodes every file touched by one editing call.
+// Claude editing tools carry one structured edit while Codex apply_patch can
+// carry several file sections in one command.
+func (e *Event) EditedFiles() []EditedFile {
+	if e.ToolName == "apply_patch" {
+		var in struct {
+			Command string `json:"command"`
+		}
+		if json.Unmarshal(e.ToolInput, &in) != nil {
+			return nil
+		}
+		return parseApplyPatch(in.Command, e.CWD)
+	}
+
 	var in struct {
 		FilePath string `json:"file_path"`
 		// NotebookEdit carries its path under a different key, and a rule that
@@ -56,14 +77,14 @@ func (e *Event) EditedFile() (EditedFile, bool) {
 		} `json:"edits"`
 	}
 	if err := json.Unmarshal(e.ToolInput, &in); err != nil {
-		return EditedFile{}, false
+		return nil
 	}
 	path := in.FilePath
 	if path == "" {
 		path = in.NotebookPath
 	}
 	if path == "" {
-		return EditedFile{}, false
+		return nil
 	}
 
 	f := EditedFile{Path: absolutise(path, e.CWD)}
@@ -79,9 +100,85 @@ func (e *Event) EditedFile() (EditedFile, bool) {
 			f.Edits = append(f.Edits, TextEdit{Before: ed.OldString, After: ed.NewString})
 		}
 	default:
-		return EditedFile{}, false
+		return nil
 	}
-	return f, true
+	return []EditedFile{f}
+}
+
+type patchFile struct {
+	file   EditedFile
+	before []string
+	after  []string
+	mode   string
+}
+
+// parseApplyPatch reads the file headers and changed lines from Codex's patch
+// grammar. Context is deliberately excluded so touched-line checks do not
+// report pre-existing prose or comments.
+func parseApplyPatch(command, cwd string) []EditedFile {
+	command = strings.ReplaceAll(command, "\r\n", "\n")
+	var files []EditedFile
+	var current *patchFile
+
+	flushEdit := func() {
+		if current == nil || len(current.before)+len(current.after) == 0 {
+			return
+		}
+		current.file.Edits = append(current.file.Edits, TextEdit{
+			Before: strings.Join(current.before, "\n"),
+			After:  strings.Join(current.after, "\n"),
+		})
+		current.before = nil
+		current.after = nil
+	}
+	flushFile := func() {
+		if current == nil {
+			return
+		}
+		flushEdit()
+		files = append(files, current.file)
+		current = nil
+	}
+	startFile := func(path, mode string) {
+		flushFile()
+		path = strings.TrimSpace(path)
+		if path == "" {
+			return
+		}
+		current = &patchFile{
+			file: EditedFile{Path: absolutise(path, cwd)},
+			mode: mode,
+		}
+	}
+
+	for _, line := range strings.Split(command, "\n") {
+		switch {
+		case strings.HasPrefix(line, "*** Add File: "):
+			startFile(strings.TrimPrefix(line, "*** Add File: "), "add")
+		case strings.HasPrefix(line, "*** Update File: "):
+			startFile(strings.TrimPrefix(line, "*** Update File: "), "update")
+		case strings.HasPrefix(line, "*** Delete File: "):
+			startFile(strings.TrimPrefix(line, "*** Delete File: "), "delete")
+		case strings.HasPrefix(line, "*** Move to: ") && current != nil:
+			source := current.file.Path
+			current.file.Path = absolutise(strings.TrimSpace(strings.TrimPrefix(line, "*** Move to: ")), cwd)
+			files = append(files, EditedFile{Path: source})
+		case strings.HasPrefix(line, "@@") && current != nil:
+			flushEdit()
+		case line == "*** End Patch":
+			flushFile()
+		case current == nil:
+			continue
+		case current.mode == "add" && strings.HasPrefix(line, "+"):
+			current.after = append(current.after, strings.TrimPrefix(line, "+"))
+		case current.mode == "update" && strings.HasPrefix(line, "+"):
+			current.after = append(current.after, strings.TrimPrefix(line, "+"))
+		case current.mode == "update" && strings.HasPrefix(line, "-"):
+			current.before = append(current.before, strings.TrimPrefix(line, "-"))
+		}
+	}
+	flushFile()
+	return files
 }
 
 // absolutise resolves a relative tool path against the event's working

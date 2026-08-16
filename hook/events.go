@@ -13,12 +13,12 @@ const (
 	VerbAdvise  Verb = "Advise"
 )
 
-// EventName is a Claude Code hook event. Typed for discoverability and to keep
+// EventName is a hook lifecycle event. Typed for discoverability and to keep
 // a plain string variable out of a Rule; typos in literals are caught at
 // registration instead, since Go converts untyped constants freely.
 type EventName string
 
-// The hook events Claude Code can send. eventCaps records what each accepts;
+// The hook events known to the engine. eventCaps records what each accepts;
 // an event listed here but absent there is simply unconstrained.
 const (
 	PreToolUse         EventName = "PreToolUse"
@@ -263,4 +263,11 @@ func eventTimeout(event EventName) int {
 		return cap.TimeoutMax
 	}
 	return wiringTimeout
+}
+
+func eventTimeoutFor(host Host, event EventName) int {
+	if host == HostCodex && event == SessionEnd {
+		return 3
+	}
+	return eventTimeout(event)
 }

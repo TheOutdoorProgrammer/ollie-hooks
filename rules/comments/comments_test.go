@@ -69,6 +69,18 @@ func TestMemoGuidanceVariant(t *testing.T) {
 	}
 }
 
+func TestCheckCommentsReadsCodexApplyPatch(t *testing.T) {
+	hooktest.NoConfig(t)
+	ev := hooktest.PostToolUse(t, "apply_patch", map[string]any{"command": `*** Begin Patch
+*** Update File: main.go
+@@
+-func old() {}
++// changed this function to use the new flow
++func current() {}
+*** End Patch`}, map[string]any{})
+	hooktest.AssertFinding(t, checkComments(context.Background(), ev), "agent-memo")
+}
+
 func TestSkipWhitelisted(t *testing.T) {
 	skip := []scannedComment{
 		{lines: []string{"# given"}},

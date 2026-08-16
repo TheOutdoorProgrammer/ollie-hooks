@@ -30,6 +30,39 @@ func TestMergeInputHandlesAbsentInput(t *testing.T) {
 	}
 }
 
+func TestEventHost(t *testing.T) {
+	if got := (&Event{}).Host(); got != HostClaude {
+		t.Errorf("empty event host = %q, want Claude", got)
+	}
+	if got := (&Event{Model: "gpt-5"}).Host(); got != HostCodex {
+		t.Errorf("model-bearing event host = %q, want Codex", got)
+	}
+	if got := (&Event{TurnID: "turn-1"}).Host(); got != HostCodex {
+		t.Errorf("turn-bearing event host = %q, want Codex", got)
+	}
+	ev := &Event{Model: "gpt-5"}
+	ev.SetHost(HostClaude)
+	if got := ev.Host(); got != HostClaude {
+		t.Errorf("explicit host = %q, want Claude", got)
+	}
+}
+
+func TestToolIsNormalizesCodexNames(t *testing.T) {
+	for _, tool := range []string{"exec_command", "unified_exec", "write_stdin"} {
+		if !(&Event{ToolName: tool}).ToolIs("Bash") {
+			t.Errorf("%s must match Bash", tool)
+		}
+	}
+	for _, alias := range []string{"Write", "Edit", "MultiEdit"} {
+		if !(&Event{ToolName: "apply_patch"}).ToolIs(alias) {
+			t.Errorf("apply_patch must match %s", alias)
+		}
+	}
+	if (&Event{ToolName: "exec_command"}).ToolIs("Read") {
+		t.Error("exec_command must not match unrelated tools")
+	}
+}
+
 // Over the cap Claude Code swaps the content for a FILE PATH, so the model
 // would receive a filename where it expected findings.
 func TestFitFindingsStaysUnderTheOutputCap(t *testing.T) {
