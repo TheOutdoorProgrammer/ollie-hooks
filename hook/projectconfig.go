@@ -67,10 +67,10 @@ type projectRoot struct {
 }
 
 var (
-	projectOnce  sync.Once
-	projectData  projectRoot
-	projectMD    toml.MetaData
-	projectOK    bool
+	projectOnce     sync.Once
+	projectData     projectRoot
+	projectMD       toml.MetaData
+	projectOK       bool
 	untrustOnce     sync.Once
 	malformedPrj    sync.Once
 	customRulesOnce sync.Once
