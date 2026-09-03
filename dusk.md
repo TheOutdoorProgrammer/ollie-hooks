@@ -5,7 +5,7 @@ kind: repository
 name: ollie-hooks
 title: Ollie Hooks
 attributes:
-  install: brew TheOutdoorProgrammer/tap/ollie-hooks
+  install: brew NerdsWhoFish/tap/ollie-hooks
   language: go
   visibility: public
 ---

@@ -16,7 +16,7 @@ done
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$os" in
 	linux) ;;
-	darwin) printf 'install: on macOS prefer: brew install %s/tap/ollie-hooks\n' "TheOutdoorProgrammer" >&2 ;;
+	darwin) printf 'install: on macOS prefer: brew install %s/tap/ollie-hooks\n' "NerdsWhoFish" >&2 ;;
 	mingw*|msys*|cygwin*) os=windows ;;
 	*) die "unsupported OS: $os" ;;
 esac

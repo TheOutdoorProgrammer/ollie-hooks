@@ -18,7 +18,7 @@ Everything ships **disabled**. It does nothing until you say so.
 
 ```sh
 # macOS
-brew install TheOutdoorProgrammer/tap/ollie-hooks
+brew install NerdsWhoFish/tap/ollie-hooks
 
 # Linux, or Windows via Git Bash / WSL
 curl -fsSL https://raw.githubusercontent.com/TheOutdoorProgrammer/ollie-hooks/main/install.sh | sh

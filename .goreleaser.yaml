@@ -45,7 +45,7 @@ homebrew_casks:
     # what `brew install ollie-hooks` gives you.
     skip_upload: auto
     repository: &tap
-      owner: TheOutdoorProgrammer
+      owner: NerdsWhoFish
       name: homebrew-tap
       # Pinned because a freshly created repo has no default branch to detect.
       branch: main
@@ -116,6 +116,6 @@ release:
   footer: |
     **Install**
 
-    macOS: `brew install TheOutdoorProgrammer/tap/ollie-hooks`
+    macOS: `brew install NerdsWhoFish/tap/ollie-hooks`
 
     Linux/Windows: `curl -fsSL https://raw.githubusercontent.com/TheOutdoorProgrammer/ollie-hooks/main/install.sh | sh`
