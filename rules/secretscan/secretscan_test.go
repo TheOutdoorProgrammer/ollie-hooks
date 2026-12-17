@@ -29,8 +29,9 @@ func promptEvent(text string) *hook.Event {
 func TestBlocksAPromptCarryingACredential(t *testing.T) {
 	requireScanner(t)
 	hooktest.Config(t, RuleID, "enabled = true")
-	got := checkSecrets(context.Background(), promptEvent("please use my token "+betterleakstest.FakePAT()+" to fetch the repo"))
+	got := checkSecrets(context.Background(), promptEvent("fetch the repo\nplease use my token "+betterleakstest.FakePAT()))
 	hooktest.AssertFinding(t, got, "live credential")
+	hooktest.AssertFinding(t, got, "github-pat (line 2)")
 }
 
 // The whole point is that the value never reaches the transcript. Repeating it
